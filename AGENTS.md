@@ -71,5 +71,5 @@ cd site; npm run build           # the docs site, same Markdown as docs/
 
 1. `Select-String dist/assets/*.js -Pattern 'mockApi|ssh-ed25519'` must find nothing.
 2. `cargo fmt --all --check`, clippy with `-D warnings`, `cargo test`, `npm run build`.
-3. Bump `version` in `Cargo.toml`, `app/src-tauri/Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json` and `site/package.json` together.
+3. Bump `version` in `Cargo.toml`, `app/src-tauri/Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json`, `site/package.json` and `site/package-lock.json` together, commit the regenerated `app/src-tauri/Cargo.lock`, and check `cargo check --manifest-path app/src-tauri/Cargo.toml` leaves it clean.
 4. `cd app; npm run tauri build` produces an unsigned NSIS installer; note the SmartScreen warning in release notes.
