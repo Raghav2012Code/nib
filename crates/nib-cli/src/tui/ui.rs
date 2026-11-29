@@ -31,12 +31,14 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
     header(frame, rows[0], app);
     rule(frame, rows[1]);
+    // Every body screen shares the column, so none of them floats off-centre.
+    let body = column(rows[2]);
     match app.screen {
-        Screen::Home => home(frame, rows[2], app),
-        Screen::Add => add(frame, rows[2], app),
-        Screen::Search => search(frame, rows[2], app),
-        Screen::Recent => recent(frame, rows[2], app),
-        Screen::Preview => preview(frame, rows[2], app),
+        Screen::Home => home(frame, body, app),
+        Screen::Add => add(frame, body, app),
+        Screen::Search => search(frame, body, app),
+        Screen::Recent => recent(frame, body, app),
+        Screen::Preview => preview(frame, body, app),
     }
     rule(frame, rows[3]);
     footer(frame, rows[4], app);
@@ -130,16 +132,12 @@ const MARK: [&str; 10] = [
 const TAGLINE: &str = "Offline pastebin for your terminal.";
 
 fn home(frame: &mut Frame, area: Rect, app: &App) {
-    let col = column(area);
+    let col = area;
     let axis = col.x + col.width / 2;
 
-    // The mark doubles when the window can carry a bigger hero. Below that it
-    // stays at one cell per pixel, which is the size that reads at 80 columns.
-    let mut scale = if area.height >= 30 && col.width >= 100 {
-        2
-    } else {
-        1
-    };
+    // The mark doubles when the column can carry it and the whole screen still
+    // fits; otherwise it stays at one cell per pixel, which reads at 80 columns.
+    let mut scale = if col.width >= 100 { 2 } else { 1 };
 
     // The mark and its line are the hero; they exist only on Home, so Add and
     // the rest open as focused screens.
@@ -150,44 +148,37 @@ fn home(frame: &mut Frame, area: Rect, app: &App) {
         app.recent.len().min(10) as u16
     };
 
-    let mut rows = wanted;
-    let mut hero = true;
     let hero_height = |scale: u16| (MARK.len() as u16) * scale + 1;
-    let mut height = hero_height(scale) + 1 + menu_h + 1 + 1 + rows;
+    let height = |scale: u16, rows: u16| hero_height(scale) + 1 + menu_h + 1 + 1 + rows;
 
-    while height > area.height && rows > 0 {
-        rows -= 1;
-        height -= 1;
-    }
-    if height > area.height && scale > 1 {
+    // Recent rows outrank the bigger mark, so a wide but short window keeps the
+    // list and drops to 1x before anything is trimmed.
+    let mut rows = wanted;
+    if height(scale, rows) > area.height {
         scale = 1;
-        height = hero_height(scale) + 1 + menu_h + 1 + 1 + rows;
     }
-    if height > area.height {
-        hero = false;
-        height -= hero_height(scale);
+    while height(scale, rows) > area.height && rows > 0 {
+        rows -= 1;
     }
 
-    let mut y = area.y + area.height.saturating_sub(height) / 2;
+    let mut y = area.y + area.height.saturating_sub(height(scale, rows)) / 2;
 
-    if hero {
-        if scale == 1 {
-            draw_mark(frame, axis, y);
-        } else {
-            draw_mark_scaled(frame, axis, y);
-        }
-        y += (MARK.len() as u16) * scale;
-        frame.render_widget(
-            Paragraph::new(Span::styled(TAGLINE, muted())).alignment(Alignment::Center),
-            Rect {
-                x: col.x,
-                y,
-                width: col.width,
-                height: 1,
-            },
-        );
-        y += 2;
+    if scale == 1 {
+        draw_mark(frame, axis, y);
+    } else {
+        draw_mark_scaled(frame, axis, y);
     }
+    y += (MARK.len() as u16) * scale;
+    frame.render_widget(
+        Paragraph::new(Span::styled(TAGLINE, muted())).alignment(Alignment::Center),
+        Rect {
+            x: col.x,
+            y,
+            width: col.width,
+            height: 1,
+        },
+    );
+    y += 2;
 
     // The marker and label are one right-aligned unit, so the marker hugs its
     // label and every label ends on the same column, just left of the axis.
@@ -267,7 +258,7 @@ fn home(frame: &mut Frame, area: Rect, app: &App) {
 
     for (i, item) in app.recent.iter().take(rows as usize).enumerate() {
         frame.render_widget(
-            Paragraph::new(list_row(item, list_width)),
+            Paragraph::new(list_row(item, list_width, "  ", Style::new().fg(accent()))),
             Rect {
                 x: list_x,
                 y: y + i as u16,
@@ -377,14 +368,15 @@ fn mark_colour(row: usize) -> Color {
         DARK[row]
     }
 }
-fn list_row(item: &Summary, width: u16) -> Line<'static> {
+fn list_row(item: &Summary, width: u16, marker: &str, id_style: Style) -> Line<'static> {
     let age = ago(item.created_at);
-    let name_width = (width as usize).saturating_sub(2 + 4 + 2 + age.chars().count() + 2 + 1);
+    let name_width = (width as usize)
+        .saturating_sub(marker.chars().count() + 4 + 2 + age.chars().count() + 2 + 1);
     let name = cut(&item.name, name_width);
     let pad = name_width.saturating_sub(name.chars().count()) + 2;
     Line::from(vec![
-        Span::raw("  "),
-        Span::styled(item.id.clone(), Style::new().fg(accent())),
+        Span::styled(marker.to_string(), Style::new().fg(accent())),
+        Span::styled(item.id.clone(), id_style),
         Span::raw("  "),
         Span::raw(name),
         Span::raw(" ".repeat(pad)),
@@ -493,20 +485,7 @@ fn recent(frame: &mut Frame, area: Rect, app: &App) {
         } else {
             Style::new()
         };
-        let age = ago(item.created_at);
-        let name_width =
-            (area.width as usize).saturating_sub(2 + 4 + 2 + age.chars().count() + 2 + 1);
-        let name = cut(&item.name, name_width);
-        let pad = name_width.saturating_sub(name.chars().count()) + 2;
-        let line = Line::from(vec![
-            Span::styled(format!(" {marker} "), Style::new().fg(accent())),
-            Span::styled(item.id.clone(), style),
-            Span::raw("  "),
-            Span::raw(name),
-            Span::raw(" ".repeat(pad)),
-            Span::styled(age, muted()),
-            Span::raw(" "),
-        ]);
+        let line = list_row(item, area.width, &format!(" {marker} "), style);
         frame.render_widget(Paragraph::new(line), row(area, i as u16));
     }
 }
@@ -786,6 +765,28 @@ mod tests {
         app
     }
 
+    const ID_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+
+    fn id(index: usize) -> String {
+        format!("kab{}", ID_ALPHABET[index] as char)
+    }
+
+    fn app_with(count: usize) -> App {
+        let mut app = App::new("C:\\Users\\admin\\AppData\\Roaming\\nib\\nib.db".into());
+        app.refresh(
+            (0..count)
+                .map(|i| Summary {
+                    id: id(i),
+                    name: format!("paste {i}"),
+                    size: 100,
+                    created_at: 0,
+                    enc: false,
+                })
+                .collect(),
+        );
+        app
+    }
+
     #[test]
     fn a_wide_terminal_keeps_one_centred_column() {
         let width = 200u16;
@@ -823,6 +824,34 @@ mod tests {
         let short = lines(&render(&app(), 140, 30));
         let short_rows = short.iter().filter(|l| l.contains('█')).count();
         assert_eq!(short_rows, 10, "a wide but short window keeps 1x");
+    }
+
+    #[test]
+    fn a_crowded_recent_list_beats_the_big_mark() {
+        let rows = lines(&render(&app_with(10), 140, 40));
+        let mark_rows = rows.iter().filter(|l| l.contains('█')).count();
+        assert_eq!(mark_rows, 10, "ten pastes drop the mark to 1x");
+        for i in 0..10 {
+            let id = id(i);
+            assert!(
+                rows.iter().any(|l| l.contains(&id)),
+                "{id} should stay visible"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tall_window_keeps_the_big_mark_and_the_list() {
+        let rows = lines(&render(&app_with(10), 140, 50));
+        let mark_rows = rows.iter().filter(|l| l.contains('█')).count();
+        assert_eq!(mark_rows, 20, "a tall window doubles the mark");
+        for i in 0..10 {
+            let id = id(i);
+            assert!(
+                rows.iter().any(|l| l.contains(&id)),
+                "{id} should stay visible"
+            );
+        }
     }
 
     #[test]
@@ -942,6 +971,37 @@ mod tests {
         assert!(text.contains("sealed paste"));
         assert!(text.contains("passphrase"));
         assert!(!text.contains("nibenc1"));
+    }
+
+    #[test]
+    fn every_screen_stays_inside_the_centred_column() {
+        for screen in [Screen::Add, Screen::Search, Screen::Recent, Screen::Preview] {
+            let mut app = app();
+            app.list = 0;
+            app.screen = screen;
+            if screen == Screen::Preview {
+                app.open_preview("r8ce".into(), Screen::Home);
+            }
+            let buffer = render(&app, 200, 50);
+            let rows = lines(&buffer);
+            for (i, line) in rows[2..46].iter().enumerate() {
+                if let Some(x) = line.chars().position(|c| c != ' ') {
+                    assert!(x >= 40, "{screen:?} row {} starts at {x}", i + 2);
+                }
+                assert!(
+                    line.chars().skip(160).all(|c| c == ' '),
+                    "{screen:?} row {} reaches past the column",
+                    i + 2
+                );
+            }
+            if matches!(screen, Screen::Recent | Screen::Preview) {
+                let at = rows[2..46]
+                    .iter()
+                    .find_map(|line| line.find("r8ce"))
+                    .unwrap_or_else(|| panic!("{screen:?} should show the id"));
+                assert!(at >= 40, "{screen:?} shows the id at {at}");
+            }
+        }
     }
 
     #[test]
