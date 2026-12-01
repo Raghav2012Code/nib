@@ -1,13 +1,12 @@
 # AGENTS.md
 
-Nib is an offline pastebin: one SQLite store, a CLI (`nib`) and a Tauri window over it. No network code anywhere. Read `docs/spec.md` before changing behaviour; it is the contract.
+Nib is an offline pastebin: one SQLite store and a Tauri window over it. No network code anywhere. Read `docs/spec.md` before changing behaviour; it is the contract.
 
 ## Layout
 
 | Path | What lives there |
 |---|---|
 | `crates/nib-core/` | All logic: store, ids, search, sealing, expiry. The only crate that opens SQLite. |
-| `crates/nib-cli/` | `bin nib`. Verbs, stream rules, and the full-screen terminal app. |
 | `app/` | Tauri 2 + Vite + plain TypeScript. `src-tauri` is excluded from the root workspace. |
 | `app/src/mock.ts` | Dev-only IPC stand-in so the UI runs in a browser. Must never ship. |
 | `site/` | Docusaurus. Its docs plugin points at `../docs`, so the spec has one copy. |
@@ -17,31 +16,29 @@ Nib is an offline pastebin: one SQLite store, a CLI (`nib`) and a Tauri window o
 ## Commands
 
 ```powershell
-cargo test                       # core, CLI and the terminal app
+cargo test                       # core
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
-cargo install --path crates/nib-cli
 cd app; npm run tauri dev        # the window
 cd app; npm run build            # tsc + vite, must pass before any app commit
 cargo check --manifest-path app/src-tauri/Cargo.toml
 cd site; npm run build           # the docs site, same Markdown as docs/
 ```
 
-`NIB_DB` overrides the store path (use a temp file in every manual check, never the real `%APPDATA%\nib\nib.db`). `NIB_PASSPHRASE` supplies a passphrase when there is no terminal.
+`NIB_DB` overrides the store path (use a temp file in every manual check, never the real `%APPDATA%\nib\nib.db`).
 
 ## Invariants
 
-- Only `nib-core` opens the database. The CLI and the Tauri commands are thin callers; no SQL, no crypto, no id logic outside the core.
+- Only `nib-core` opens the database. The Tauri commands are thin callers; no SQL, no crypto, no id logic outside the core.
 - Sealed bodies never enter the FTS index; only their label does.
 - IDs are 4 characters from `abcdefghjkmnpqrstuvwxyz23456789`, resolvable by unique prefix.
 - A paste is at most 64 KB. Reject, never truncate.
-- Output contract: pastes to stdout, chrome to stderr, a trailing newline only when stdout is a TTY.
 - The window is keyboard-first and modal-free: errors and confirmations appear in the footer strip.
 
 ## Testing
 
 - New non-trivial logic (a branch, a loop, a parser, anything touching money, security or data loss) leaves a test.
-- Core tests use a temp-file database per test; CLI tests use `assert_cmd` with `NIB_DB` set.
+- Core tests use a temp-file database per test.
 - Never write to the real store from a test.
 - `cargo test` at the root does not build the app. Run `npm run build` and the `cargo check` above when touching `app/`.
 

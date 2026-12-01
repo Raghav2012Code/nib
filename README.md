@@ -17,28 +17,15 @@
   <img src="https://img.shields.io/badge/license-MIT-3d5e80?style=flat-square" alt="MIT">
 </p>
 
-A native Windows app with a terminal beside it, both over one local store. Windows 10 and 11 first. Plain text, up to 64 KB a paste.
+A native Windows app over one local store. Windows 10 and 11 first. Plain text, up to 64 KB a paste.
 
-**Pre-alpha.** 0.1.0 ships the CLI and the window; nothing is code-signed yet.
+**Pre-alpha.** 0.3.0 ships the window alone; the terminal client is gone. Nothing is code-signed yet.
 
 ## What it is
 
 - **Local.** One SQLite file on your disk. Nothing is uploaded.
 - **Searchable.** FTS5 over the text of every paste, matches shown as snippets.
 - **Yours.** MIT, no account, no relay, no telemetry, no network calls.
-
-## In the terminal
-
-```
-nib add "kubectl get pods -A"      # 4f2a
-echo "any text" | nib              # or pipe it in
-nib search "get pods"              # by content
-nib 4f2a > run.txt                 # byte-exact
-```
-
-`nib add` with no text and no pipe waits for input and says how to finish it: Ctrl+Z then Enter on Windows, Ctrl+D elsewhere.
-
-`nib` alone opens the terminal app: a menu you move with arrows, a focused editor for new pastes, live search, and previews. `q` quits.
 
 ## In the window
 
@@ -52,9 +39,8 @@ Any paste can be sealed with its own passphrase — Argon2id plus XChaCha20-Poly
 
 The same pages are published at **https://raghav2012code.github.io/nib/** — built from the Markdown in `docs/`, not a copy of it.
 
-- [Design spec](docs/spec.md) — scope, data model, CLI surface, app, packaging
+- [Design spec](docs/spec.md) — scope, data model, app, packaging
 - [Plan](docs/plan.md) — phases and what each one proved
-- [Terminal app](docs/design/terminal-ui.md) - screens, keys, layout, colour
 - [Logo](docs/design/logo.md) — the mark and the SVG assets
 - [Questionnaire](docs/design/questionnaire.md) — the questions the design answers
 - [AGENTS.md](AGENTS.md) — how to work in this repo
@@ -63,19 +49,13 @@ The same pages are published at **https://raghav2012code.github.io/nib/** — bu
 
 Download from [releases](https://github.com/Raghav2012Code/nib/releases):
 
-- **The window** — `nib_0.1.0_x64-setup.exe`. Current-user install, no admin. Unsigned, so SmartScreen warns: "More info", then "Run anyway".
-- **The terminal** — `nib.exe`, portable. Drop it anywhere on your `PATH`.
-
-The installer does not touch your `PATH`; that is deliberate.
+- **`nib_0.3.0_x64-setup.exe`** — current-user install, no admin. Unsigned, so SmartScreen warns: "More info", then "Run anyway".
 
 From source:
 
 ```
-cargo install --path crates/nib-cli
 cd app && npm install && npm run tauri dev
 ```
-
-The crate names `nib` and `nib-cli` are taken on crates.io, so there will be no `cargo install nib`.
 
 ## License
 

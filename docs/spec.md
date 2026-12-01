@@ -1,10 +1,10 @@
 # Nib — design spec
 
-**Status:** implemented in 0.1.0 · **Date:** 2026-11-26
+**Status:** implemented in 0.3.0 · **Date:** 2026-12-01
 
 ## 1. What it is
 
-Nib is an offline pastebin: one local store for text snippets, reached from a terminal (`nib`) and a desktop window (Nib). No network, no account, no server. Text in, text out, searchable forever.
+Nib is an offline pastebin: one local store for text snippets, reached from a desktop window (Nib). No network, no account, no server. Text in, text out, searchable forever.
 
 **Purpose.** Replace Windows clipboard history as the place text lives. Clipboard history forgets on reboot, cannot be searched, and is a junk drawer. Nib keeps, finds, and orders.
 
@@ -12,15 +12,14 @@ Nib is an offline pastebin: one local store for text snippets, reached from a te
 
 **Success criteria**
 
-1. `echo "text" | nib` stores it and prints a 4-character ID.
-2. `nib search <term>` finds any paste by content, from a cold start, in well under a second at 10,000 pastes.
-3. `nib get <id>` prints the paste byte-identical to what went in.
+1. A paste written in the window is stored and shows a 4-character ID.
+2. Search finds any paste by content, from a cold start, in well under a second at 10,000 pastes.
+3. Copying a paste puts back exactly the bytes that went in.
 4. The window opens, lists pastes with recognizable names, and shows the selected one without a click.
 5. A paste marked secret cannot be read from the database file without its passphrase.
-6. `nib` alone in a terminal opens the app, and reaching a new paste costs two keystrokes.
-7. Both surfaces look like one product.
+6. Reaching a new paste costs two keystrokes.
 
-**State.** Criteria 1, 3, 4 and 5 are covered by tests. Criterion 2 is designed for (`trigram`, indexed) but unmeasured at 10,000 pastes. Criteria 6 and 7 are implemented and the terminal app was run by hand at 80×24 and 140×40.
+**State.** Criteria 1–5 are covered by tests; criterion 2 is designed for (`trigram`, indexed) but unmeasured at 10,000 pastes. Criterion 6 is implemented and the window was exercised by hand.
 
 ## 2. Decisions locked
 
@@ -35,13 +34,10 @@ Nib is an offline pastebin: one local store for text snippets, reached from a te
 | Versions | None. Edit replaces. |
 | Secrets | Per-paste passphrase; optional plaintext label. |
 | Store | One SQLite file, FTS5, WAL. |
-| CLI verbs | `add ls get copy edit search rm`. |
-| CLI output | Bytes to stdout. Colour only when stdout is a TTY. |
-| Terminal UI | A full-screen app: Home menu, focused editor, live search, preview. No mouse. |
 | IDs | 4-char lowercase slug, unique-prefix match. |
 | GUI | Tauri (Rust core + web UI), two-pane list + preview. |
 | Capture in app | In-app only. No tray, no global hotkey. |
-| Packaging | Two binaries over one core; unsigned installer. |
+| Packaging | One binary over the core; unsigned installer. |
 | Toolchain | MSVC (`stable-x86_64-pc-windows-msvc`) plus VS Build Tools. GNU is not used. |
 | App UI | Plain HTML/CSS/TS through Vite. No framework. |
 | CI | Windows and Ubuntu: `fmt`, `clippy`, `test`. |
@@ -49,7 +45,7 @@ Nib is an offline pastebin: one local store for text snippets, reached from a te
 | Look | Terminal-native. |
 | Content highlighting | None in v1. Accent applies to chrome only. |
 
-Dropped deliberately, not forgotten: sharing links, sync, tray, hotkeys, TUI, tags, versions, syntax highlighting, signed installer, auto-update, per-paste language tags.
+Dropped deliberately, not forgotten: sharing links, sync, tray, hotkeys, the terminal client, tags, versions, syntax highlighting, signed installer, auto-update, per-paste language tags.
 
 ## 3. Shape
 
@@ -57,15 +53,14 @@ Dropped deliberately, not forgotten: sharing links, sync, tray, hotkeys, TUI, ta
 nib/
   Cargo.toml                 workspace
   crates/nib-core/           all logic: store, ids, search, crypto, expiry
-  crates/nib-cli/            bin `nib`
   app/src-tauri/             Tauri crate, commands only
   app/src/                   HTML/CSS/TS view
   assets/                    nib-mark.svg, nib-appicon.svg, nib-wordmark.svg
   docs/spec.md               this file
-  docs/design/               logo, terminal app, questionnaire
+  docs/design/               logo, questionnaire
 ```
 
-**Rule that keeps the two UIs honest:** only `nib-core` opens the database. The CLI and the Tauri commands are both thin callers. No SQL, no crypto, no ID logic outside `nib-core`.
+**Rule that keeps the UI honest:** only `nib-core` opens the database. The Tauri commands are thin callers. No SQL, no crypto, no ID logic outside `nib-core`.
 
 ## 4. Data
 
@@ -90,25 +85,25 @@ CREATE VIRTUAL TABLE pastes_fts USING fts5 (id UNINDEXED, body, label, tokenize 
 
 - **FTS is a copy table** with an `id` column, written and removed by `nib-core` in the same call as the row. It holds the plaintext body of ordinary pastes and the plaintext label of sealed ones; a sealed body never enters it. `snippet()` therefore reads from the index, not from the store.
 - **Trigram tokenizer**, not `unicode61`: content is code, and trigram gives substring matching (`"tokio::spawn"`, `parse_args`) that `unicode61` cannot. Trade-off: queries shorter than 3 characters return nothing, and the index is larger. Revisit if it disappoints.
-- **Expiry is lazy.** Every command first runs `DELETE FROM pastes WHERE expires_at <= ?` plus the matching FTS rows. No background job, no daemon.
+- **Expiry is lazy.** Every store open first runs `DELETE FROM pastes WHERE expires_at <= ?` plus the matching FTS rows. No background job, no daemon.
 - **Migrations:** `PRAGMA user_version` ladder. Version 1 creates the schema above.
 
 ### 4.1 IDs
 
-Alphabet `abcdefghjkmnpqrstuvwxyz23456789` (no `i l o 0 1`), 4 characters, random. Collision → retry. `get`/`copy`/`edit`/`rm` accept any unique prefix; ambiguous prefix → error listing candidates; no match → `no paste <input>`.
+Alphabet `abcdefghjkmnpqrstuvwxyz23456789` (no `i l o 0 1`), 4 characters, random. Collision → retry. Every lookup accepts any unique prefix; an ambiguous prefix is an error listing the candidates; no match is `no paste <input>`.
 
 > shortcut: 4 chars is ~1M IDs. At 70% occupancy (≈700k pastes) ID generation starts retrying; upgrade to 5 chars then, behind `user_version` 2.
 
 ### 4.2 Secrets
 
-`nib add --secret` prompts for a passphrase twice on the terminal. When there is no terminal (the body was piped in) it reads `NIB_PASSPHRASE`, and fails with `passphrase required` rather than hanging if neither is available. Then:
+Sealing is a toggle in the composer that shows a label, a passphrase and a confirmation. An empty passphrase is refused before the core is called. Then:
 
 - salt 16 B random, nonce 24 B random, key = Argon2id(passphrase, salt; m=64 MiB, t=3, p=1)
 - sealed = XChaCha20-Poly1305(key, nonce, plaintext, aad = paste id)
 - `body` = `nibenc1:` + base64(salt ‖ nonce ‖ sealed), `enc = 1`, `size` = plaintext length
 - not inserted into FTS; `label` is stored in the clear and used for the list row
 
-Reading: prompt (or `NIB_PASSPHRASE`), wrong passphrase → `cannot unlock <id>` and exit 1. Never print the passphrase, never log it, never write it to disk. Because there is no store-wide key, no unlock screen and no keyring are needed.
+Reading: the preview asks in place, wrong passphrase → `cannot unlock <id>` in the footer. The passphrase is never logged, never written to disk and never echoed back. Because there is no store-wide key, no unlock screen and no keyring are needed.
 
 A sealed paste's `label` is stored in the clear and **is** indexed for search, so a secret can be found by the name you gave it. The body never enters FTS. Without a label, a sealed paste is reachable only by ID and shows as `secret <id>` in lists.
 
@@ -117,7 +112,7 @@ A sealed paste's `label` is stored in the clear and **is** indexed for search, s
 ```rust
 pub struct Store { /* Connection */ }
 
-pub struct AddOptions { pub ttl: Option<Duration>, pub secret: Option<Passphrase>, pub label: Option<String> }
+pub struct AddOptions { pub ttl: Option<Duration>, pub secret: Option<String>, pub label: Option<String> }
 pub struct Summary { pub id: String, pub name: String, pub size: u64, pub created_at: i64, pub enc: bool }
 pub struct Hit { pub id: String, pub name: String, pub snippet: String }
 
@@ -125,40 +120,17 @@ impl Store {
     pub fn open_default() -> Result<Store>;
     pub fn add(&self, body: &str, opts: AddOptions) -> Result<String>;      // id
     pub fn get(&self, id_or_prefix: &str) -> Result<Paste>;                 // sealed if enc
-    pub fn reveal(&self, paste: &Paste, pass: &str) -> Result<String>;      // plaintext
+    pub fn reveal(&self, id_or_prefix: &str, passphrase: &str) -> Result<String>; // plaintext
     pub fn list(&self, limit: usize) -> Result<Vec<Summary>>;
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Hit>>;
     pub fn update(&self, id_or_prefix: &str, body: &str) -> Result<()>;
     pub fn delete(&self, id_or_prefix: &str) -> Result<()>;
-    pub fn export(&self, id_or_prefix: &str, dest: &Path) -> Result<()>;
 }
 ```
 
 `name` is derived, never stored: first non-empty line, whitespace collapsed, cut at 80 chars; `untitled` if empty; for secrets, `label` if set, else `<id> (secret)`.
 
-## 6. CLI
-
-```
-nib add [TEXT]... [--file PATH] [--ttl 24h] [--secret] [--label TEXT]
-                                                        # TEXT, or --file, or stdin
-nib                     # bare, with piped stdin → add
-nib ls [-n 20] [--all]
-nib get <id|prefix>
-nib copy <id|prefix>
-nib edit <id|prefix>                                    # $EDITOR on a temp file
-nib search <query> [-n 10]
-nib rm <id|prefix> [--force]
-```
-
-- `nib get` writes the stored bytes. A trailing newline is added only when stdout is a TTY; piped and redirected output is byte-exact, so `nib 4f2 > out.txt` round-trips. Everything human-facing goes to stderr.
-- Colour only when stdout is a TTY: ID in accent, age and size in muted, snippet matches underlined. No colour in paste content.
-- `ls` row: `k3x9  2m  1.2 KB  fn main() {`. Secrets show `k3x9  2m  ·  secret  deploy key`.
-- `copy` uses `arboard`. Not available → exit 1 with a plain message.
-- Errors are one line, lowercase, no stack traces. Exit 0 on success, 1 on any failure, 2 on usage error.
-- `nib --version` prints `nib <version>` and nothing else. `--help` prints usage. Neither prints art.
-- **The app:** bare `nib` with a terminal attached opens the full-screen interface described in `docs/design/terminal-ui.md` — Home with a movable menu and recent pastes, Add with a focused editor and `Ctrl+S`, Find with live results, Recent, and Preview with copy and in-place unlocking. Below 60×24 it draws one size message. `q` quits from Home, `Ctrl+C` from anywhere. Piped stdin never reaches the app.
-
-## 7. App
+## 6. App
 
 One window, two panes: list left (ID, derived name, age; newest first), preview right (monospace, wraps, selectable, read-only). Search field pinned above the list, full-text, debounced 100 ms.
 
@@ -170,7 +142,7 @@ One window, two panes: list left (ID, derived name, age; newest first), preview 
 - The window follows the OS theme through `prefers-color-scheme`; no toggle.
 - Commands exposed to the UI: `list_pastes`, `get_paste`, `reveal_paste`, `add_paste`, `update_paste`, `delete_paste`, `search_pastes`, `copy_paste`, `export_paste`. Each is a thin wrapper over `nib-core`; a command opens the store, uses it and drops it, so no connection outlives a call.
 
-## 8. Look
+## 7. Look
 
 Terminal-native: the window is a terminal that got wider. No cards, no shadows, no gradients, no rounded corners beyond 2px, no illustrations.
 
@@ -182,31 +154,28 @@ Terminal-native: the window is a terminal that got wider. No cards, no shadows, 
 | `--line` | `#e3e2de` | `#2a2a27` |
 | `--accent` | `#b4531f` | `#e07a45` |
 
-One accent only, used for the ID, the cursor and focus rings. Type: `JetBrains Mono` with `ui-monospace, Cascadia Code, Consolas` fallback, 13px UI / 13px content, 1.5 line height, 28px list rows, hairline 1px separators, 16/24px padding. The CLI uses the same accent via 256-colour nearest match.
+One accent only, used for the ID, the cursor and focus rings. Type: `JetBrains Mono` with `ui-monospace, Cascadia Code, Consolas` fallback, 13px UI / 13px content, 1.5 line height, 28px list rows, hairline 1px separators, 16/24px padding.
 
-**Logo.** A fountain-pen nib drawn as pixels: steel ramp down the body, slit splitting it into two tines, one ember block at the point. Sources, all in `assets/`: `nib-cli.svg` (9×20 grid, dark surfaces), `nib-appicon.svg` (512×512 tile on `#141413`, used for the app icon, the README hero and the README table), `nib-wordmark.svg` (stroke-drawn `nib`). The terminal renders the same grid in half-block cells — `docs/design/logo.md`. No badge, no swoosh, no outline, no shadow.
+**Logo.** A fountain-pen nib drawn as pixels: steel ramp down the body, slit splitting it into two tines, one ember block at the point. Sources, all in `assets/`: `nib-appicon.svg` (512×512 tile on `#141413`, used for the app icon, the README hero and the README table) and `nib-wordmark.svg` (stroke-drawn `nib`). No badge, no swoosh, no outline, no shadow.
 
-## 9. Packaging
+## 8. Packaging
 
-- `cargo install --path crates/nib-cli` for early users; `nib.exe` alone is portable.
 - Local builds use the MSVC toolchain: `rustup default stable-x86_64-pc-windows-msvc`, with VS Build Tools (C++ workload) installed. This is required by `rusqlite`'s bundled SQLite and by Tauri; the GNU target is not supported by Tauri on Windows.
-- The Tauri NSIS installer installs the **app** for the current user, unsigned. The CLI ships beside it as a portable `nib.exe` release asset rather than inside the installer: adding a directory to a user's `PATH` from an NSIS script is the one place an installer can quietly corrupt a machine, and a pre-alpha does not earn that risk. Expect a SmartScreen warning; the README says so rather than fighting it.
+- The Tauri NSIS installer installs the app for the current user, unsigned, and is the only release asset. Expect a SmartScreen warning; the README says so rather than fighting it.
 - Windows 10/11 with WebView2 (present on current builds). Code stays portable — no Windows-only APIs in `nib-core` — but macOS and Linux are untested in v1 and unclaimed.
 
-## 10. Testing
+## 9. Testing
 
-- `nib-core`: temp-file SQLite per test. Cases: add→get round-trip byte-exact; 64 KB accepted, 64 KB + 1 rejected; prefix match, ambiguous prefix, missing ID; search finds a substring across lines, ignores secrets; expiry purges on the next command; wrong passphrase fails and leaves the row intact; delete removes the FTS row; migration from empty.
-- `nib-cli`: `assert_cmd` end-to-end for each verb, plus `cat | nib` and `nib get > file` byte equality. One test asserts no block characters appear on any non-TTY invocation.
-- App: manual checklist for the ten interactions above. No GUI automation in v1.
-- One test asserts no passphrase ever reaches stdout or stderr.
+- `nib-core`: temp-file SQLite per test. Cases: add→get round-trip byte-exact; 64 KB accepted, 64 KB + 1 rejected; prefix match, ambiguous prefix, missing ID; search finds a substring across lines, ignores secrets; expiry purges on the next open; wrong passphrase fails and leaves the row intact; delete removes the FTS row; migration from empty.
+- App: manual checklist for the ten interactions in §6. No GUI automation in v1.
 
-## 11. Risks
+## 10. Risks
 
 1. **Tauri toolchain on Windows** (WebView2, Node, Rust all present and cooperating) is the most likely place to lose a day. Proof it builds before any UI work.
-2. **Per-paste passphrases make reading a secret a transaction.** Mitigated by `NIB_PASSPHRASE` and by labels. If it still stings in daily use, a store-wide key is a `user_version` 2 change, not a rewrite.
+2. **Per-paste passphrases make reading a secret a transaction.** Mitigated by labels. If it still stings in daily use, a store-wide key is a `user_version` 2 change, not a rewrite.
 3. **Trigram FTS is a judgment call.** If 3-character minimum or index size annoys, `unicode61` plus a prefix column is a schema change, not a redesign.
 4. **Unsigned Windows installer** will scare the few people you hand it to. Planned, documented, not fixed.
 
-## 12. Not in v1
+## 11. Not in v1
 
-Network, sync, sharing, tray, global hotkey, browser TUI, tags, titles, folders, versions, syntax highlighting, signed installer, auto-update, i18n, telemetry.
+Network, sync, sharing, tray, global hotkey, terminal client, tags, titles, folders, versions, syntax highlighting, signed installer, auto-update, i18n, telemetry.

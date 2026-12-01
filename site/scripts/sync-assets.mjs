@@ -10,7 +10,7 @@ const target = resolve(here, '../static/img');
 
 mkdirSync(target, {recursive: true});
 
-for (const name of ['nib-mark.svg', 'nib-appicon.svg', 'nib-cli.svg']) {
+for (const name of ['nib-mark.svg', 'nib-appicon.svg']) {
   copyFileSync(resolve(root, 'assets', name), resolve(target, name));
 }
 

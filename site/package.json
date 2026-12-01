@@ -1,6 +1,6 @@
 {
   "name": "nib-site",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "assets": "node scripts/sync-assets.mjs",

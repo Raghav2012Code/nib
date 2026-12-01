@@ -1,6 +1,6 @@
 # Nib — the mark
 
-A fountain-pen nib drawn as pixels: steel body, a slit that splits it into two tines, and one ember block at the point. It is the CLI logo, the app icon and the README logo. One artwork, three renderings.
+A fountain-pen nib drawn as pixels: steel body, a slit that splits it into two tines, and one ember block at the point. It is the app icon and the README logo.
 
 ## Shape
 
@@ -45,12 +45,11 @@ One warm pixel in the whole mark: the point.
 
 | File | Use |
 |---|---|
-| `assets/nib-cli.svg` | the mark at 9×20 units, dark surfaces only — the light top disappears on white |
 | `assets/nib-appicon.svg` | 512×512 tile, `#141413` with `rx=112`: README hero, table icons, app icon |
 | `assets/nib-mark.svg` | previous smooth outline, kept only if a single-colour mark is needed |
 | `assets/nib-wordmark.svg` | stroke-drawn `nib`, for wide lockups |
 
-The terminal rendering and both SVGs are generated from the same 9×20 pixel grid, so they match block for block. The SVG blocks carry a 1-unit seam so the pixel grid stays visible.
+The SVGs are generated from the same 9×20 pixel grid as the block shape above, so they match block for block. The SVG blocks carry a 1-unit seam so the pixel grid stays visible.
 
 ## Lockup
 
@@ -59,8 +58,5 @@ Mark centred, `n i b` in bold one row below it, one cell of tracking, `#e8e6e1`,
 ## Rules
 
 - The ramp is the mark. Do not flatten it to one colour, and do not add a second warm colour.
-- On a light surface use the tile, never `nib-cli.svg`.
-- Below 60×24 the terminal app draws one size message and no mark.
-- `NO_COLOR` keeps the shape; the point is geometry, not colour.
-
-Implemented in `crates/nib-cli/src/tui/` (terminal) and `assets/*.svg` (everywhere else).
+- On a light surface use the tile, which carries its own dark background.
+- The point is geometry, not decoration: it is the only warm pixel in the mark.

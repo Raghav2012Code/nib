@@ -79,11 +79,6 @@
   overflow-x: auto;
 }
 
-.prompt {
-  color: var(--ifm-color-emphasis-600);
-  user-select: none;
-}
-
 .claims {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

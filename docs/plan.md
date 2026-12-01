@@ -52,7 +52,7 @@ Files: `app/` (Tauri v2), `app/src-tauri/src/{main,commands}.rs`, `app/src/{inde
 3. Two panes, search field debounced 100 ms, `N`/`Enter`/`E`/`Del` shortcuts, secret unlock field, empty state, single-line error strip.
 4. The design tokens from spec §8: `--paper`, `--ink`, `--muted`, `--line`, `--accent`, JetBrains Mono with fallbacks, 28px rows, hairlines, no shadows.
 
-**Done when:** the ten-interaction checklist in spec §10 passes by hand.
+**Done when:** the ten-interaction checklist in spec §6 passes by hand.
 
 **Done 2026-11-26.** Tauri 2.12, Vite 8, plain TypeScript. `src-tauri` is excluded from the root workspace so `cargo test` at the root stays fast; the app builds through `npm --prefix app run tauri dev`. Nine commands wrap `nib-core`, with no SQL or crypto outside the core. The window follows the OS theme. `app/src/mock.ts` is a dev-only stand-in for the IPC so the UI can be inspected in a plain browser; Vite removes it from production builds (checked: the built bundle contains no mock data).
 
@@ -68,8 +68,6 @@ Not verified by me: the native window's own pixels — a desktop screenshot capt
 
 **Done when:** the installer installs on a clean Windows install and `nib` works from a fresh PowerShell.
 
-**Remaining:** steps 2 and 3.
-
 **Done 2026-11-26.** `npm run tauri build` produced `nib_0.1.0_x64-setup.exe` (2.09 MiB, NSIS, current-user, unsigned); `cargo build --release -p nib-cli` produced a portable `nib.exe` (2.64 MiB). Both are attached to the `v0.1.0` release.
 
 Verified on this machine: the CLI stored and read back a paste; the release window opened with the title `nib`; the installer ran silently, landed in `%LOCALAPPDATA%\nib` as `nib-app.exe` and `uninstall.exe`, registered `nib 0.1.0` in the uninstall list, launched, created its store, and then removed itself and its registry entry cleanly. Not verified: a truly clean Windows install, and signing.
@@ -83,6 +81,12 @@ The splash could not scroll, could not take focus, and its hand-padded rows coll
 The split is a pure state machine (keys in, effects out) plus a renderer tested against ratatui's test backend. The state machine owns every transition; the render tests own layout — including the assertion that a menu label and its description never touch at 60 columns. The terminal lifecycle restores the screen on quit, on Ctrl+C and on panic.
 
 Shipped as 0.2.0.
+
+## Phase 6 — the terminal client is gone
+
+In 0.3.0 both the CLI verbs and the full-screen terminal app were removed. They were a second front-end over the same store, and in daily use the window won: fewer surfaces, less code, one thing to release. `nib-core` and the Tauri window remain; the installer is the only asset.
+
+Removed with them: `crates/nib-cli` and its 47 tests, the terminal design note, the terminal-only logo file, and every CLI path in CI, packaging and the docs. Nib is now a desktop app.
 
 ## Order and why
 
