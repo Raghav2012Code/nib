@@ -40,6 +40,8 @@ jobs:
           workspaces: app/src-tauri
       - run: npm ci
         working-directory: app
+      - run: npm test
+        working-directory: app
       - run: npm run build
         working-directory: app
       - run: cargo check --manifest-path app/src-tauri/Cargo.toml

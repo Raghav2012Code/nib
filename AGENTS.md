@@ -20,6 +20,7 @@ cargo test                       # core
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 cd app; npm run tauri dev        # the window
+cd app; npm test                 # state module tests (Vitest)
 cd app; npm run build            # tsc + vite, must pass before any app commit
 cargo check --manifest-path app/src-tauri/Cargo.toml
 cd site; npm run build           # the docs site, same Markdown as docs/
@@ -39,8 +40,9 @@ cd site; npm run build           # the docs site, same Markdown as docs/
 
 - New non-trivial logic (a branch, a loop, a parser, anything touching money, security or data loss) leaves a test.
 - Core tests use a temp-file database per test.
+- App state tests drive a fake API with held promises, never the dev browser mock.
 - Never write to the real store from a test.
-- `cargo test` at the root does not build the app. Run `npm run build` and the `cargo check` above when touching `app/`.
+- `cargo test` at the root does not build the app. Run `npm test`, `npm run build` and the `cargo check` above when touching `app/`.
 
 ## Style
 

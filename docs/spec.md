@@ -167,7 +167,7 @@ One accent only, used for the ID, the cursor and focus rings. Type: `JetBrains M
 ## 9. Testing
 
 - `nib-core`: temp-file SQLite per test. Cases: add→get round-trip byte-exact; 64 KB accepted, 64 KB + 1 rejected; prefix match, ambiguous prefix, missing ID; search finds a substring across lines, ignores secrets; expiry purges on the next open; wrong passphrase fails and leaves the row intact; delete removes the FTS row; migration from empty.
-- App: manual checklist for the ten interactions in §6. No GUI automation in v1.
+- App: Vitest over a fake API for the window state, including out-of-order replies. The ten interactions in §6 stay a manual checklist; no GUI automation in v1.
 
 ## 10. Risks
 

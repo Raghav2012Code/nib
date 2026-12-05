@@ -1,10 +1,10 @@
+import { type Api, tauriApi } from "./api";
 import {
-  type Api,
-  type Hit,
-  type Paste,
-  type Summary,
-  tauriApi,
-} from "./api";
+  createAppState,
+  type AppState,
+  type Compose,
+  type Snapshot,
+} from "./state";
 
 const el = {
   list: document.getElementById("list") as HTMLDivElement,
@@ -22,41 +22,17 @@ type Row = {
   match?: { before: string; hit: string; after: string };
 };
 
-type Compose = {
-  id: string | null;
-  body: string;
-  ttl: number;
-  seal: boolean;
-  label: string;
-  pass: string;
-  confirm: string;
-};
-
-let api: Api;
-let items: Summary[] = [];
-let hits: Hit[] = [];
-let query = "";
-let selectedId: string | null = null;
-let paste: Paste | null = null;
-let revealed: string | null = null;
-let unlockPass: string | null = null;
-let lockPass = "";
-let lockError: string | null = null;
-let mode: "browse" | "compose" = "browse";
-let compose: Compose | null = null;
-let confirmDelete: string | null = null;
-let flashText: string | null = null;
-let flashError = false;
-let flashTimer: number | undefined;
+let state: AppState;
 let searchTimer: number | undefined;
-let focusTarget: "editor" | "lock" | null = null;
 
 void boot();
 
 async function boot(): Promise<void> {
-  api = await pickApi();
+  const api = await pickApi();
+  state = createAppState(api);
+  state.subscribe(render);
   bind();
-  await refresh();
+  await state.boot();
 }
 
 async function pickApi(): Promise<Api> {
@@ -74,39 +50,26 @@ function bind(): void {
   document.addEventListener("keydown", onKey);
   el.search.addEventListener("input", () => {
     window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => void setQuery(el.search.value), 100);
+    searchTimer = window.setTimeout(() => void state.setQuery(el.search.value), 100);
   });
   el.list.addEventListener("click", (event) => {
     const row = (event.target as HTMLElement).closest<HTMLButtonElement>(".row");
     if (!row) return;
-    const index = Number(row.dataset.index);
-    void select(index);
+    const id = row.dataset.id;
+    if (id) void state.select(id);
   });
 }
 
-async function refresh(keep?: string): Promise<void> {
-  const all = await api.list();
-  items = all;
-  if (keep) {
-    selectedId = keep;
-  }
-  if (!rows().some((r) => r.id === selectedId)) {
-    selectedId = rows()[0]?.id ?? null;
-  }
-  await loadPaste();
-  render();
-}
-
-function rows(): Row[] {
-  if (!query) {
-    return items.map((item) => ({
+function rows(snap: Snapshot): Row[] {
+  if (!snap.query) {
+    return snap.items.map((item) => ({
       id: item.id,
       text: item.name,
       meta: ago(item.createdAt),
       enc: item.enc,
     }));
   }
-  return hits.map((hit) => ({
+  return snap.hits.map((hit) => ({
     id: hit.id,
     text: hit.name,
     meta: "",
@@ -126,90 +89,77 @@ function splitSnippet(snippet: string): Row["match"] | null {
   };
 }
 
-async function select(index: number): Promise<void> {
-  const row = rows()[index];
-  if (!row) return;
-  selectedId = row.id;
-  mode = "browse";
-  compose = null;
-  confirmDelete = null;
-  await loadPaste();
-  render();
-}
-
-async function loadPaste(): Promise<void> {
-  if (!selectedId) {
-    paste = null;
-    return;
-  }
-  try {
-    paste = await api.get(selectedId);
-    revealed = null;
-    unlockPass = null;
-    lockPass = "";
-    lockError = null;
-  } catch (error) {
-    fail(error);
-    paste = null;
-  }
-}
-
-async function setQuery(value: string): Promise<void> {
-  const q = value.trim();
-  query = q;
-  if (!q) {
-    hits = [];
-    if (!rows().some((r) => r.id === selectedId)) {
-      selectedId = items[0]?.id ?? null;
-    }
-    await loadPaste();
-    render();
-    return;
-  }
-  const found = await api.search(q, 20);
-  if (q !== query) return;
-  hits = found;
-  if (!hits.some((h) => h.id === selectedId)) {
-    selectedId = hits[0]?.id ?? null;
-  }
-  await loadPaste();
-  render();
-}
-
 function render(): void {
-  renderList();
-  renderPreview();
-  renderStatus();
-  el.count.textContent = query
-    ? `${hits.length} hit${hits.length === 1 ? "" : "s"}`
-    : `${items.length} paste${items.length === 1 ? "" : "s"}`;
+  if (!state) return;
+  const snap = state.snapshot();
+  const active = document.activeElement;
+  const editorCaret =
+    active instanceof HTMLTextAreaElement && active.classList.contains("editor")
+      ? {
+          start: active.selectionStart,
+          end: active.selectionEnd,
+          scrollTop: active.scrollTop,
+        }
+      : null;
+  const lockCaret =
+    active instanceof HTMLInputElement && active.classList.contains("lock-input")
+      ? {
+          start: active.selectionStart ?? 0,
+          end: active.selectionEnd ?? 0,
+          scrollTop: active.scrollTop,
+        }
+      : null;
 
-  if (focusTarget === "editor") {
+  renderList(snap);
+  renderPreview(snap);
+  renderStatus(snap);
+  el.count.textContent = snap.query
+    ? `${snap.hits.length} hit${snap.hits.length === 1 ? "" : "s"}`
+    : `${snap.items.length} paste${snap.items.length === 1 ? "" : "s"}`;
+
+  if (snap.focusTarget === "editor") {
     const editor = el.preview.querySelector<HTMLTextAreaElement>(".editor");
     editor?.focus();
   }
-  if (focusTarget === "lock") {
+  if (snap.focusTarget === "lock") {
     const input = el.preview.querySelector<HTMLInputElement>(".lock input");
     input?.focus();
   }
-  focusTarget = null;
+
+  if (editorCaret && (!snap.focusTarget || snap.focusTarget === "editor")) {
+    const editor = el.preview.querySelector<HTMLTextAreaElement>(".editor");
+    if (editor) {
+      editor.focus();
+      editor.setSelectionRange(editorCaret.start, editorCaret.end);
+      editor.scrollTop = editorCaret.scrollTop;
+    }
+  }
+  if (lockCaret && (!snap.focusTarget || snap.focusTarget === "lock")) {
+    const input = el.preview.querySelector<HTMLInputElement>(".lock input");
+    if (input) {
+      input.focus();
+      input.setSelectionRange(lockCaret.start, lockCaret.end);
+      input.scrollTop = lockCaret.scrollTop;
+    }
+  }
+  state.consumeFocusTarget();
 }
 
-function renderList(): void {
-  const list = rows();
+function renderList(snap: Snapshot): void {
+  const list = rows(snap);
   if (!list.length) {
     const empty = node("div", "list-empty");
-    empty.textContent = query ? "no matches" : "nothing stored yet";
+    empty.textContent = snap.query ? "no matches" : "nothing stored yet";
     el.list.replaceChildren(empty);
     return;
   }
-  const nodes = list.map((row, index) => {
+  const nodes = list.map((row) => {
     const button = node("button", "row");
     button.type = "button";
     button.tabIndex = -1;
-    button.dataset.index = String(index);
+    button.dataset.id = row.id;
     button.setAttribute("role", "option");
-    if (row.id === selectedId) button.setAttribute("aria-selected", "true");
+    if (row.id === snap.selectedId) button.setAttribute("aria-selected", "true");
 
     button.append(node("span", "pid", row.id));
 
@@ -229,12 +179,12 @@ function renderList(): void {
   el.list.replaceChildren(...nodes);
 }
 
-function renderPreview(): void {
-  if (mode === "compose" && compose) {
-    renderCompose(compose);
+function renderPreview(snap: Snapshot): void {
+  if (snap.mode === "compose" && snap.compose) {
+    renderCompose(snap.compose);
     return;
   }
-  if (!paste) {
+  if (!snap.paste) {
     const empty = node("div", "empty");
     empty.append(node("p", "empty-title", "nothing selected"));
     empty.append(node("p", "empty-hint", "N writes a paste · / searches"));
@@ -242,31 +192,35 @@ function renderPreview(): void {
     return;
   }
 
-  const item = items.find((i) => i.id === paste!.id);
+  const item = snap.items.find((entry) => entry.id === snap.paste!.id);
   const head = node("div", "phead");
-  head.append(node("span", "pid", paste.id));
+  head.append(node("span", "pid", snap.paste.id));
   const meta = [
     item ? fmtSize(item.size) : "",
     item ? ago(item.createdAt) : "",
-    paste.enc ? (revealed === null ? "sealed" : "sealed · unlocked") : "",
+    snap.paste.enc
+      ? snap.revealed === null
+        ? "sealed"
+        : "sealed · unlocked"
+      : "",
   ]
     .filter(Boolean)
     .join("  ·  ");
   head.append(node("span", "pmeta", meta));
   el.preview.replaceChildren(head);
 
-  if (paste.enc && revealed === null) {
-    renderLock();
+  if (snap.paste.enc && snap.revealed === null) {
+    renderLock(snap);
     return;
   }
 
-  const body = paste.enc ? (revealed ?? "") : paste.body;
+  const body = snap.paste.enc ? (snap.revealed ?? "") : snap.paste.body;
   const pre = node("pre", "body");
   pre.textContent = body;
   el.preview.append(pre);
 }
 
-function renderLock(): void {
+function renderLock(snap: Snapshot): void {
   const wrap = node("div", "lock");
   wrap.append(node("p", "lock-title", "sealed paste"));
   wrap.append(
@@ -280,27 +234,27 @@ function renderLock(): void {
   const input = node("input", "lock-input");
   input.type = "password";
   input.placeholder = "passphrase";
-  input.value = lockPass;
+  input.value = snap.lockPass;
   input.addEventListener("input", () => {
-    lockPass = input.value;
+    state.setLockPass(input.value);
   });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
-      void unlock();
+      void state.unlock();
     }
   });
 
   const button = node("button", "lock-button", "Unlock");
   button.type = "button";
-  button.addEventListener("click", () => void unlock());
+  button.addEventListener("click", () => void state.unlock());
 
   const row = node("div", "lock-row");
   row.append(input, button);
   wrap.append(row);
 
-  if (lockError) {
-    wrap.append(node("p", "lock-error", lockError));
+  if (snap.lockError) {
+    wrap.append(node("p", "lock-error", snap.lockError));
   }
   el.preview.append(wrap);
 }
@@ -311,7 +265,7 @@ function renderCompose(draft: Compose): void {
 
   const save = node("button", "save", "save");
   save.type = "button";
-  save.addEventListener("click", () => void saveCompose());
+  save.addEventListener("click", () => void state.saveCompose());
   head.append(save);
 
   const editor = node("textarea", "editor");
@@ -326,7 +280,7 @@ function renderCompose(draft: Compose): void {
   };
   updateCount();
   editor.addEventListener("input", () => {
-    draft.body = editor.value;
+    state.setDraftBody(editor.value);
     updateCount();
   });
 
@@ -347,7 +301,7 @@ function renderCompose(draft: Compose): void {
   }
   ttl.value = String(draft.ttl);
   ttl.addEventListener("change", () => {
-    draft.ttl = Number(ttl.value);
+    state.setDraftTtl(Number(ttl.value));
   });
   ttlLabel.append(ttl);
 
@@ -356,9 +310,7 @@ function renderCompose(draft: Compose): void {
   seal.type = "checkbox";
   seal.checked = draft.seal;
   seal.addEventListener("change", () => {
-    draft.seal = seal.checked;
-    focusTarget = "editor";
-    render();
+    state.setDraftSeal(seal.checked);
   });
   sealLabel.append(seal, node("span", "opt-label", "seal"));
 
@@ -371,7 +323,7 @@ function renderCompose(draft: Compose): void {
     label.placeholder = "label (stays readable)";
     label.value = draft.label;
     label.addEventListener("input", () => {
-      draft.label = label.value;
+      state.setDraftLabel(label.value);
     });
 
     const pass = node("input", "opt-text");
@@ -379,7 +331,7 @@ function renderCompose(draft: Compose): void {
     pass.placeholder = "passphrase";
     pass.value = draft.pass;
     pass.addEventListener("input", () => {
-      draft.pass = pass.value;
+      state.setDraftPass(pass.value);
     });
 
     const again = node("input", "opt-text");
@@ -387,7 +339,7 @@ function renderCompose(draft: Compose): void {
     again.placeholder = "passphrase again";
     again.value = draft.confirm;
     again.addEventListener("input", () => {
-      draft.confirm = again.value;
+      state.setDraftConfirm(again.value);
     });
 
     secrets.append(label, pass, again);
@@ -398,17 +350,17 @@ function renderCompose(draft: Compose): void {
   el.preview.replaceChildren(head, editor, options);
 }
 
-function renderStatus(): void {
+function renderStatus(snap: Snapshot): void {
   const left = node("div", "hints");
   const right = node("div", "flash");
 
-  if (confirmDelete) {
-    left.append(node("span", "danger", `delete ${confirmDelete}?`));
+  if (snap.confirmDelete) {
+    left.append(node("span", "danger", `delete ${snap.confirmDelete}?`));
     left.append(hint("Enter", "confirm"), hint("Esc", "cancel"));
-  } else if (mode === "compose") {
+  } else if (snap.mode === "compose") {
     left.append(hint("Ctrl+Enter", "save"), hint("Esc", "cancel"));
     right.append(node("span", "muted", "one paste, 64 KB at most"));
-  } else if (paste?.enc && revealed === null) {
+  } else if (snap.paste?.enc && snap.revealed === null) {
     left.append(hint("type", "passphrase"), hint("Enter", "unlock"));
   } else {
     left.append(
@@ -420,8 +372,10 @@ function renderStatus(): void {
     right.append(hint("↑↓", "move"), hint("Enter", "copy"));
   }
 
-  if (flashText) {
-    right.replaceChildren(node("span", flashError ? "danger" : "ok", flashText));
+  if (snap.flash) {
+    right.replaceChildren(
+      node("span", snap.flash.error ? "danger" : "ok", snap.flash.text),
+    );
   }
 
   el.status.replaceChildren(left, right);
@@ -445,6 +399,8 @@ function node<K extends keyof HTMLElementTagNameMap>(
 }
 
 async function onKey(event: KeyboardEvent): Promise<void> {
+  if (!state) return;
+  const snap = state.snapshot();
   const target = event.target as HTMLElement;
   const typing =
     target instanceof HTMLInputElement ||
@@ -452,35 +408,32 @@ async function onKey(event: KeyboardEvent): Promise<void> {
     target instanceof HTMLSelectElement;
 
   if (event.key === "Escape") {
-    if (mode === "compose") {
-      mode = "browse";
-      compose = null;
-      render();
+    if (snap.mode === "compose") {
+      state.closeCompose();
       return;
     }
-    if (confirmDelete) {
-      confirmDelete = null;
-      render();
+    if (snap.confirmDelete) {
+      state.cancelDelete();
       return;
     }
     if (target === el.search && el.search.value) {
       el.search.value = "";
-      void setQuery("");
+      void state.setQuery("");
       return;
     }
     if (typing) target.blur();
     return;
   }
 
-  if (mode === "compose" && (event.ctrlKey || event.metaKey) && event.key === "Enter") {
+  if (snap.mode === "compose" && (event.ctrlKey || event.metaKey) && event.key === "Enter") {
     event.preventDefault();
-    await saveCompose();
+    await state.saveCompose();
     return;
   }
 
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "e") {
     event.preventDefault();
-    if (mode !== "compose") await exportSelected();
+    if (snap.mode !== "compose") await state.exportSelected();
     return;
   }
 
@@ -488,16 +441,13 @@ async function onKey(event: KeyboardEvent): Promise<void> {
     return;
   }
 
-  if (confirmDelete) {
+  if (snap.confirmDelete) {
     if (event.key === "Enter") {
       event.preventDefault();
-      await removeConfirmed(confirmDelete);
+      await state.removeConfirmed(snap.confirmDelete);
     }
     return;
   }
-
-  const list = rows();
-  const index = list.findIndex((r) => r.id === selectedId);
 
   switch (event.key) {
     case "/":
@@ -508,168 +458,30 @@ async function onKey(event: KeyboardEvent): Promise<void> {
     case "j":
     case "ArrowDown":
       event.preventDefault();
-      if (list.length) await select(Math.min(list.length - 1, index + 1));
+      await state.move(1);
       return;
     case "k":
     case "ArrowUp":
       event.preventDefault();
-      if (list.length) await select(Math.max(0, index - 1));
+      await state.move(-1);
       return;
     case "n":
       event.preventDefault();
-      openCompose();
+      state.openCompose();
       return;
     case "e":
       event.preventDefault();
-      if (paste) openCompose(paste);
+      if (snap.paste) state.openCompose(snap.paste);
       return;
     case "Enter":
       event.preventDefault();
-      await copySelected();
+      await state.copySelected();
       return;
     case "Delete":
     case "Backspace":
-      if (selectedId) {
-        confirmDelete = selectedId;
-        render();
-      }
+      if (snap.selectedId) state.requestDelete(snap.selectedId);
       return;
   }
-}
-
-function openCompose(pasteToEdit?: Paste): void {
-  if (pasteToEdit?.enc) {
-    flash(`${pasteToEdit.id} is sealed, edit needs its passphrase`, true);
-    return;
-  }
-  mode = "compose";
-  confirmDelete = null;
-  compose = {
-    id: pasteToEdit?.id ?? null,
-    body: pasteToEdit?.body ?? "",
-    ttl: 0,
-    seal: false,
-    label: "",
-    pass: "",
-    confirm: "",
-  };
-  focusTarget = "editor";
-  render();
-}
-
-async function saveCompose(): Promise<void> {
-  if (!compose) return;
-  const draft = compose;
-  if (!draft.body.trim()) {
-    flash("nothing to store", true);
-    return;
-  }
-  if (draft.seal) {
-    if (!draft.pass) {
-      flash("passphrase required", true);
-      return;
-    }
-    if (draft.pass !== draft.confirm) {
-      flash("passphrases differ", true);
-      return;
-    }
-  }
-  try {
-    if (draft.id) {
-      await api.update(draft.id, draft.body);
-      mode = "browse";
-      compose = null;
-      await refresh(draft.id);
-      flash(`updated ${draft.id}`);
-    } else {
-      const id = await api.add({
-        body: draft.body,
-        label: draft.seal ? draft.label.trim() || null : null,
-        secret: draft.seal ? draft.pass : null,
-        ttlSeconds: draft.ttl > 0 ? draft.ttl : null,
-      });
-      mode = "browse";
-      compose = null;
-      await refresh(id);
-      flash(`saved ${id}`);
-    }
-  } catch (error) {
-    fail(error);
-    render();
-  }
-}
-
-async function copySelected(): Promise<void> {
-  if (!paste) return;
-  if (paste.enc && revealed === null) {
-    focusTarget = "lock";
-    render();
-    return;
-  }
-  try {
-    await api.copy(paste.id, unlockPass);
-    flash(`copied ${paste.id}`);
-  } catch (error) {
-    fail(error);
-  }
-}
-
-async function exportSelected(): Promise<void> {
-  if (!paste) return;
-  if (paste.enc && revealed === null) {
-    flash("unlock first", true);
-    return;
-  }
-  try {
-    const path = await api.export(paste.id, unlockPass);
-    if (path) {
-      flash(`exported ${path}`);
-    }
-  } catch (error) {
-    fail(error);
-  }
-}
-
-async function unlock(): Promise<void> {
-  if (!paste) return;
-  const id = paste.id;
-  try {
-    revealed = await api.reveal(id, lockPass);
-    unlockPass = lockPass;
-    lockError = null;
-    render();
-    flash(`unlocked ${id}`);
-  } catch (error) {
-    lockError = String(error);
-    render();
-    focusTarget = "lock";
-  }
-}
-
-async function removeConfirmed(id: string): Promise<void> {
-  try {
-    await api.remove(id);
-    confirmDelete = null;
-    await refresh();
-    flash(`deleted ${id}`);
-  } catch (error) {
-    fail(error);
-  }
-}
-
-function flash(text: string, error = false): void {
-  flashText = text;
-  flashError = error;
-  renderStatus();
-  window.clearTimeout(flashTimer);
-  flashTimer = window.setTimeout(() => {
-    flashText = null;
-    renderStatus();
-  }, 2400);
-}
-
-function fail(error: unknown): void {
-  flash(String(error), true);
 }
 
 function ago(createdAt: number): string {
