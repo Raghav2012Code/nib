@@ -48,6 +48,7 @@ class FakeApi implements Api {
   pendingCopies: Array<{ id: string; d: Deferred<void> }> = [];
   pendingSearches: Array<{ query: string; d: Deferred<Hit[]> }> = [];
   copyCalls: Array<{ id: string; pass: string | null }> = [];
+  updateCalls: Array<{ id: string; body: string }> = [];
 
   list(): Promise<Summary[]> {
     if (this.listError !== null) return Promise.reject(this.listError);
@@ -100,6 +101,7 @@ class FakeApi implements Api {
   }
 
   update(id: string, body: string): Promise<void> {
+    this.updateCalls.push({ id, body });
     if (this.updateError !== null) return Promise.reject(this.updateError);
     const paste = this.pastes.get(id);
     if (paste) paste.body = body;
@@ -396,6 +398,28 @@ describe("app state", () => {
       error: true,
     });
     expect(state.snapshot().confirmDelete).toBe("aaaa");
+  });
+
+  it("refuses to seal an edit and stores nothing", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+
+    state.openCompose(alpha);
+    state.setDraftBody("changed body");
+    state.setDraftSeal(true);
+    state.setDraftPass("passphrase");
+    state.setDraftConfirm("passphrase");
+    await state.saveCompose();
+
+    const snap = state.snapshot();
+    expect(snap.flash).toEqual({
+      text: "cannot seal an edit",
+      error: true,
+    });
+    expect(snap.mode).toBe("compose");
+    expect(api.updateCalls).toHaveLength(0);
+    expect(api.pastes.get("aaaa")?.body).toBe("alpha");
   });
 
   it("does not claim a save succeeded when the refresh fails", async () => {

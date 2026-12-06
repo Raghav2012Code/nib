@@ -282,38 +282,43 @@ function renderCompose(draft: Compose): void {
   });
 
   const options = node("div", "options");
+  const creating = draft.id === null;
 
-  const ttlLabel = node("label", "opt");
-  ttlLabel.append(node("span", "opt-label", "expires"));
-  const ttl = node("select", "opt-select");
-  for (const [value, text] of [
-    ["0", "never"],
-    ["3600", "in 1 hour"],
-    ["86400", "in 1 day"],
-    ["604800", "in 7 days"],
-  ] as const) {
-    const option = node("option", "", text);
-    option.value = value;
-    ttl.append(option);
+  if (creating) {
+    const ttlLabel = node("label", "opt");
+    ttlLabel.append(node("span", "opt-label", "expires"));
+    const ttl = node("select", "opt-select");
+    for (const [value, text] of [
+      ["0", "never"],
+      ["3600", "in 1 hour"],
+      ["86400", "in 1 day"],
+      ["604800", "in 7 days"],
+    ] as const) {
+      const option = node("option", "", text);
+      option.value = value;
+      ttl.append(option);
+    }
+    ttl.value = String(draft.ttl);
+    ttl.addEventListener("change", () => {
+      state.setDraftTtl(Number(ttl.value));
+    });
+    ttlLabel.append(ttl);
+
+    const sealLabel = node("label", "opt");
+    const seal = node("input", "opt-check");
+    seal.type = "checkbox";
+    seal.checked = draft.seal;
+    seal.addEventListener("change", () => {
+      state.setDraftSeal(seal.checked);
+    });
+    sealLabel.append(seal, node("span", "opt-label", "seal"));
+
+    options.append(ttlLabel, sealLabel);
   }
-  ttl.value = String(draft.ttl);
-  ttl.addEventListener("change", () => {
-    state.setDraftTtl(Number(ttl.value));
-  });
-  ttlLabel.append(ttl);
 
-  const sealLabel = node("label", "opt");
-  const seal = node("input", "opt-check");
-  seal.type = "checkbox";
-  seal.checked = draft.seal;
-  seal.addEventListener("change", () => {
-    state.setDraftSeal(seal.checked);
-  });
-  sealLabel.append(seal, node("span", "opt-label", "seal"));
+  options.append(count);
 
-  options.append(ttlLabel, sealLabel, count);
-
-  if (draft.seal) {
+  if (creating && draft.seal) {
     const secrets = node("div", "secrets");
 
     const label = node("input", "opt-text");

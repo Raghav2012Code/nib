@@ -242,6 +242,10 @@ export function createAppState(api: Api) {
   async function saveCompose(): Promise<void> {
     if (!compose) return;
     const draft = compose;
+    if (draft.id && draft.seal) {
+      flash("cannot seal an edit", true);
+      return;
+    }
     if (!draft.body.trim()) {
       flash("nothing to store", true);
       return;
