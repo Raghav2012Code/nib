@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AddInput, Api, Hit, Paste, Summary } from "./api";
-import { createAppState } from "./state";
+import { canExportFromKey, createAppState } from "./state";
 
 type Deferred<T> = {
   promise: Promise<T>;
@@ -37,6 +37,11 @@ class FakeApi implements Api {
   copyManual = false;
   searchManual = false;
   listError: unknown = null;
+  addError: unknown = null;
+  updateError: unknown = null;
+  removeError: unknown = null;
+  copyError: unknown = null;
+  exportError: unknown = null;
 
   pendingGets: Array<{ id: string; d: Deferred<Paste> }> = [];
   pendingReveals: Array<{ id: string; d: Deferred<string> }> = [];
@@ -82,6 +87,7 @@ class FakeApi implements Api {
   }
 
   add(input: AddInput): Promise<string> {
+    if (this.addError !== null) return Promise.reject(this.addError);
     const paste: Paste = {
       id: "new1",
       body: input.body,
@@ -94,12 +100,14 @@ class FakeApi implements Api {
   }
 
   update(id: string, body: string): Promise<void> {
+    if (this.updateError !== null) return Promise.reject(this.updateError);
     const paste = this.pastes.get(id);
     if (paste) paste.body = body;
     return Promise.resolve();
   }
 
   remove(id: string): Promise<void> {
+    if (this.removeError !== null) return Promise.reject(this.removeError);
     this.pastes.delete(id);
     this.summaries = this.summaries.filter((item) => item.id !== id);
     return Promise.resolve();
@@ -107,6 +115,7 @@ class FakeApi implements Api {
 
   copy(id: string, passphrase: string | null): Promise<void> {
     this.copyCalls.push({ id, pass: passphrase });
+    if (this.copyError !== null) return Promise.reject(this.copyError);
     if (this.copyManual) {
       const d = deferred<void>();
       this.pendingCopies.push({ id, d });
@@ -116,6 +125,7 @@ class FakeApi implements Api {
   }
 
   export(): Promise<string | null> {
+    if (this.exportError !== null) return Promise.reject(this.exportError);
     return Promise.resolve(null);
   }
 }
@@ -188,7 +198,6 @@ describe("app state", () => {
     expect(snap.selectedId).toBe("bbbb");
     expect(snap.paste?.id).toBe("bbbb");
     expect(snap.revealed).toBeNull();
-    expect(snap.lockError).toBeNull();
   });
 
   it("applies only the latest unlock reply for the same paste", async () => {
@@ -210,7 +219,6 @@ describe("app state", () => {
 
     const snap = state.snapshot();
     expect(snap.revealed).toBe("secret text");
-    expect(snap.lockError).toBeNull();
   });
 
   it("discards a copy reply that arrives after the selection moved", async () => {
@@ -279,11 +287,137 @@ describe("app state", () => {
     api.listError = "store is locked";
 
     const state = createAppState(api);
+    let renders = 0;
+    state.subscribe(() => {
+      renders += 1;
+    });
     await state.boot();
 
+    expect(renders).toBeGreaterThan(0);
     expect(state.snapshot().flash).toEqual({
       text: "store is locked",
       error: true,
     });
+  });
+
+  it("keeps the previous hits when a search fails", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+    api.hits.set("alpha", [
+      { id: "aaaa", name: "alpha", snippet: "alpha" },
+    ]);
+    await state.setQuery("alpha");
+    expect(state.snapshot().hits.map((hit) => hit.id)).toEqual(["aaaa"]);
+
+    api.searchManual = true;
+    const failing = state.setQuery("beta");
+    api.pendingSearches[0].d.reject("search failed");
+    await failing;
+
+    const snap = state.snapshot();
+    expect(snap.query).toBe("beta");
+    expect(snap.hits.map((hit) => hit.id)).toEqual(["aaaa"]);
+    expect(snap.flash).toEqual({ text: "search failed", error: true });
+  });
+
+  it("reports a failed get in the footer and clears the preview", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+
+    api.getManual = true;
+    const loading = state.select("bbbb");
+    api.pendingGets[0].d.reject("no paste bbbb");
+    await loading;
+
+    const snap = state.snapshot();
+    expect(snap.selectedId).toBe("bbbb");
+    expect(snap.paste).toBeNull();
+    expect(snap.flash).toEqual({ text: "no paste bbbb", error: true });
+  });
+
+  it("reports a wrong passphrase in the footer without moving focus", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+    await state.select("cccc");
+
+    api.revealManual = true;
+    state.setLockPass("wrong");
+    const unlocking = state.unlock();
+    api.pendingReveals[0].d.reject("cannot unlock cccc");
+    await unlocking;
+
+    let snap = state.snapshot();
+    expect(snap.revealed).toBeNull();
+    expect(snap.focusTarget).toBeNull();
+    expect(snap.flash).toEqual({
+      text: "cannot unlock cccc",
+      error: true,
+    });
+
+    vi.advanceTimersByTime(2400);
+    snap = state.snapshot();
+    expect(snap.flash).toBeNull();
+  });
+
+  it("reports save, copy, export and delete failures in the footer", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+
+    api.addError = "disk full";
+    state.openCompose();
+    state.setDraftBody("a new paste");
+    await state.saveCompose();
+    expect(state.snapshot().flash).toEqual({ text: "disk full", error: true });
+    expect(state.snapshot().mode).toBe("compose");
+
+    api.copyError = "clipboard unavailable";
+    await state.copySelected();
+    expect(state.snapshot().flash).toEqual({
+      text: "clipboard unavailable",
+      error: true,
+    });
+
+    api.exportError = "save dialog failed";
+    await state.exportSelected();
+    expect(state.snapshot().flash).toEqual({
+      text: "save dialog failed",
+      error: true,
+    });
+
+    api.removeError = "delete failed";
+    state.requestDelete("aaaa");
+    await state.removeConfirmed("aaaa");
+    expect(state.snapshot().flash).toEqual({
+      text: "delete failed",
+      error: true,
+    });
+    expect(state.snapshot().confirmDelete).toBe("aaaa");
+  });
+
+  it("does not claim a save succeeded when the refresh fails", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+
+    api.listError = "cannot list";
+    state.openCompose();
+    state.setDraftBody("a new paste");
+    await state.saveCompose();
+
+    expect(state.snapshot().flash).toEqual({
+      text: "cannot list",
+      error: true,
+    });
+  });
+
+  it("allows Ctrl+E only from browse with no field focused", () => {
+    expect(canExportFromKey("browse", false)).toBe(true);
+    expect(canExportFromKey("browse", true)).toBe(false);
+    expect(canExportFromKey("compose", false)).toBe(false);
+    expect(canExportFromKey("compose", true)).toBe(false);
   });
 });

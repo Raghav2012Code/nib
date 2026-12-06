@@ -10,7 +10,7 @@ export type Compose = {
   confirm: string;
 };
 
-type Mode = "browse" | "compose";
+export type Mode = "browse" | "compose";
 type FocusTarget = "editor" | "lock" | null;
 
 export type Snapshot = {
@@ -21,7 +21,6 @@ export type Snapshot = {
   paste: Paste | null;
   revealed: string | null;
   lockPass: string;
-  lockError: string | null;
   mode: Mode;
   compose: Compose | null;
   confirmDelete: string | null;
@@ -38,7 +37,6 @@ export function createAppState(api: Api) {
   let revealed: string | null = null;
   let unlockPass: string | null = null;
   let lockPass = "";
-  let lockError: string | null = null;
   let mode: Mode = "browse";
   let compose: Compose | null = null;
   let confirmDelete: string | null = null;
@@ -63,7 +61,6 @@ export function createAppState(api: Api) {
       paste,
       revealed,
       lockPass,
-      lockError,
       mode,
       compose: compose ? { ...compose } : null,
       confirmDelete,
@@ -94,44 +91,46 @@ export function createAppState(api: Api) {
     flash(String(error), true);
   }
 
-  async function loadPaste(): Promise<void> {
+  async function loadPaste(): Promise<boolean> {
     const view = ++viewSeq;
     const id = selectedId;
     paste = null;
     revealed = null;
     unlockPass = null;
     lockPass = "";
-    lockError = null;
     if (!id) {
       notify();
-      return;
+      return true;
     }
     try {
       const next = await api.get(id);
-      if (view !== viewSeq || selectedId !== id) return;
+      if (view !== viewSeq || selectedId !== id) return false;
       paste = next;
       notify();
+      return true;
     } catch (error) {
-      if (view !== viewSeq || selectedId !== id) return;
+      if (view !== viewSeq || selectedId !== id) return false;
       fail(error);
+      return false;
     }
   }
 
-  async function refresh(keep?: string): Promise<void> {
+  async function refresh(keep?: string): Promise<boolean> {
     const seq = ++refreshSeq;
     try {
       const all = await api.list();
-      if (seq !== refreshSeq) return;
+      if (seq !== refreshSeq) return false;
       items = all;
       if (keep) selectedId = keep;
       const ids = visibleIds();
       if (!ids.some((id) => id === selectedId)) {
         selectedId = ids[0] ?? null;
       }
-      await loadPaste();
+      return await loadPaste();
     } catch (error) {
-      if (seq !== refreshSeq) return;
+      if (seq !== refreshSeq) return false;
       fail(error);
+      return false;
     }
   }
 
@@ -263,8 +262,7 @@ export function createAppState(api: Api) {
         if (compose !== draft) return;
         mode = "browse";
         compose = null;
-        await refresh(draft.id);
-        flash(`updated ${draft.id}`);
+        if (await refresh(draft.id)) flash(`updated ${draft.id}`);
       } else {
         const id = await api.add({
           body: draft.body,
@@ -275,8 +273,7 @@ export function createAppState(api: Api) {
         if (compose !== draft) return;
         mode = "browse";
         compose = null;
-        await refresh(id);
-        flash(`saved ${id}`);
+        if (await refresh(id)) flash(`saved ${id}`);
       }
     } catch (error) {
       if (compose !== draft) return;
@@ -348,7 +345,6 @@ export function createAppState(api: Api) {
       }
       revealed = text;
       unlockPass = pass;
-      lockError = null;
       flash(`unlocked ${id}`);
     } catch (error) {
       if (
@@ -359,9 +355,7 @@ export function createAppState(api: Api) {
       ) {
         return;
       }
-      lockError = String(error);
-      focusTarget = "lock";
-      notify();
+      fail(error);
     }
   }
 
@@ -379,8 +373,7 @@ export function createAppState(api: Api) {
     try {
       await api.remove(id);
       confirmDelete = null;
-      await refresh();
-      flash(`deleted ${id}`);
+      if (await refresh()) flash(`deleted ${id}`);
     } catch (error) {
       fail(error);
     }
@@ -420,6 +413,10 @@ export function createAppState(api: Api) {
     removeConfirmed,
     consumeFocusTarget,
   };
+}
+
+export function canExportFromKey(mode: Mode, typing: boolean): boolean {
+  return mode === "browse" && !typing;
 }
 
 export type AppState = ReturnType<typeof createAppState>;

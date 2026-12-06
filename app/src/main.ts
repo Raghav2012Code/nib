@@ -1,5 +1,6 @@
 import { type Api, tauriApi } from "./api";
 import {
+  canExportFromKey,
   createAppState,
   type AppState,
   type Compose,
@@ -252,10 +253,6 @@ function renderLock(snap: Snapshot): void {
   const row = node("div", "lock-row");
   row.append(input, button);
   wrap.append(row);
-
-  if (snap.lockError) {
-    wrap.append(node("p", "lock-error", snap.lockError));
-  }
   el.preview.append(wrap);
 }
 
@@ -433,7 +430,7 @@ async function onKey(event: KeyboardEvent): Promise<void> {
 
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "e") {
     event.preventDefault();
-    if (snap.mode !== "compose") await state.exportSelected();
+    if (canExportFromKey(snap.mode, typing)) await state.exportSelected();
     return;
   }
 
