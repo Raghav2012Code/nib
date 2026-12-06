@@ -28,6 +28,7 @@ struct HitDto {
     id: String,
     name: String,
     snippet: String,
+    enc: bool,
 }
 
 fn open() -> Result<Store, String> {
@@ -93,6 +94,7 @@ fn search_pastes(query: String, limit: Option<usize>) -> Result<Vec<HitDto>, Str
             id: h.id,
             name: h.name,
             snippet: h.snippet,
+            enc: h.enc,
         })
         .collect())
 }

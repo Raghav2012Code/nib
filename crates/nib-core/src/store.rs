@@ -35,6 +35,7 @@ pub struct Hit {
     pub id: String,
     pub name: String,
     pub snippet: String,
+    pub enc: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -121,14 +122,18 @@ impl Store {
                 Some(pass) => crypto::seal(&id, pass, body.as_bytes())?,
                 None => body.to_string(),
             };
-            let inserted = self.conn.execute(
+            let tx = self.conn.unchecked_transaction()?;
+            let inserted = tx.execute(
                 "INSERT INTO pastes (id, body, enc, label, size, created_at, updated_at, expires_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)
                  ON CONFLICT(id) DO NOTHING",
                 params![id, stored, enc as i64, opts.label, body.len() as i64, now, expires_at],
             )?;
             if inserted == 1 {
-                self.index(&id, if enc { "" } else { body }, opts.label.as_deref())?;
+                let indexed_body = if enc { "" } else { body };
+                let indexed_label = if enc { opts.label.as_deref() } else { None };
+                index(&tx, &id, indexed_body, indexed_label)?;
+                tx.commit()?;
                 return Ok(id);
             }
         }
@@ -205,6 +210,7 @@ impl Store {
                 snippet: r.get(1)?,
                 name: display_name(&id, &body, enc, label.as_deref()),
                 id,
+                enc,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -223,51 +229,38 @@ impl Store {
                 "{id} is sealed, edit needs its passphrase"
             )));
         }
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "UPDATE pastes SET body = ?2, size = ?3, updated_at = ?4 WHERE id = ?1",
             params![id, body, body.len() as i64, now_ms()],
         )?;
-        self.unindex(&id)?;
-        self.index(&id, body, None)?;
+        unindex(&tx, &id)?;
+        index(&tx, &id, body, None)?;
+        tx.commit()?;
         Ok(())
     }
 
     pub fn delete(&self, id_or_prefix: &str) -> Result<()> {
         let id = self.resolve(id_or_prefix)?;
-        self.conn
-            .execute("DELETE FROM pastes WHERE id = ?1", [&id])?;
-        self.unindex(&id)?;
+        let tx = self.conn.unchecked_transaction()?;
+        unindex(&tx, &id)?;
+        tx.execute("DELETE FROM pastes WHERE id = ?1", [&id])?;
+        tx.commit()?;
         Ok(())
     }
 
     pub fn purge(&self) -> Result<()> {
         let now = now_ms();
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "DELETE FROM pastes_fts WHERE id IN (SELECT id FROM pastes WHERE expires_at IS NOT NULL AND expires_at <= ?1)",
             [now],
         )?;
-        self.conn.execute(
+        tx.execute(
             "DELETE FROM pastes WHERE expires_at IS NOT NULL AND expires_at <= ?1",
             [now],
         )?;
-        Ok(())
-    }
-
-    fn index(&self, id: &str, body: &str, label: Option<&str>) -> Result<()> {
-        let label = label.unwrap_or("");
-        if body.is_empty() && label.is_empty() {
-            return Ok(());
-        }
-        self.conn.execute(
-            "INSERT INTO pastes_fts (id, body, label) VALUES (?1, ?2, ?3)",
-            params![id, body, label],
-        )?;
-        Ok(())
-    }
-
-    fn unindex(&self, id: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM pastes_fts WHERE id = ?1", [id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -300,6 +293,23 @@ impl Store {
             )),
         }
     }
+}
+
+fn index(conn: &Connection, id: &str, body: &str, label: Option<&str>) -> Result<()> {
+    let label = label.unwrap_or("");
+    if body.is_empty() && label.is_empty() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO pastes_fts (id, body, label) VALUES (?1, ?2, ?3)",
+        params![id, body, label],
+    )?;
+    Ok(())
+}
+
+fn unindex(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM pastes_fts WHERE id = ?1", [id])?;
+    Ok(())
 }
 
 fn check_size(body: &str) -> Result<()> {
@@ -360,6 +370,17 @@ mod tests {
 
     fn opts() -> AddOptions {
         AddOptions::default()
+    }
+
+    fn drop_index(store: &Store) {
+        store.conn.execute_batch("DROP TABLE pastes_fts").unwrap();
+    }
+
+    fn row_count(store: &Store) -> i64 {
+        store
+            .conn
+            .query_row("SELECT COUNT(*) FROM pastes", [], |r| r.get(0))
+            .unwrap()
     }
 
     #[test]
@@ -427,6 +448,7 @@ mod tests {
             let hits = store.search(query, 10).unwrap();
             assert_eq!(hits.len(), 1, "query {query}");
             assert_eq!(hits[0].id, id);
+            assert!(!hits[0].enc);
             assert!(!hits[0].snippet.is_empty());
         }
         assert!(store.search("nothing-like-this", 10).unwrap().is_empty());
@@ -457,6 +479,7 @@ mod tests {
         assert!(store.search("deploy-key-xyz", 10).unwrap().is_empty());
         let by_label = store.search("deploy key", 10).unwrap();
         assert_eq!(by_label.len(), 1);
+        assert!(by_label[0].enc);
 
         assert_eq!(store.reveal(&id, "pw").unwrap(), "deploy-key-xyz");
         assert!(matches!(store.reveal(&id, "wrong"), Err(Error::Unlock(_))));
@@ -496,10 +519,83 @@ mod tests {
     #[test]
     fn update_replaces_text_and_index() {
         let store = Store::open(&db("update")).unwrap();
+        let id = store.add("alpha", opts()).unwrap();
+        for (old, new) in [
+            ("alpha", "bravo"),
+            ("bravo", "charlie"),
+            ("charlie", "delta"),
+        ] {
+            store.update(&id, new).unwrap();
+            assert_eq!(store.get(&id).unwrap().body, new);
+            assert!(store.search(old, 10).unwrap().is_empty(), "old {old}");
+            assert_eq!(store.search(new, 10).unwrap().len(), 1, "new {new}");
+        }
+    }
+
+    #[test]
+    fn ordinary_labels_are_not_searchable() {
+        let store = Store::open(&db("ordinary-label")).unwrap();
+        store
+            .add(
+                "body text",
+                AddOptions {
+                    label: Some("private label".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        assert!(store.search("private label", 10).unwrap().is_empty());
+        let hits = store.search("body text", 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(!hits[0].enc);
+    }
+
+    #[test]
+    fn add_rolls_back_the_row_when_the_index_write_fails() {
+        let store = Store::open(&db("atomic-add")).unwrap();
+        drop_index(&store);
+
+        assert!(store.add("atomic add", opts()).is_err());
+        assert_eq!(row_count(&store), 0);
+    }
+
+    #[test]
+    fn update_rolls_back_the_row_when_the_index_write_fails() {
+        let store = Store::open(&db("atomic-update")).unwrap();
         let id = store.add("before", opts()).unwrap();
-        store.update(&id, "after").unwrap();
-        assert_eq!(store.get(&id).unwrap().body, "after");
-        assert!(store.search("before", 10).unwrap().is_empty());
-        assert_eq!(store.search("after", 10).unwrap().len(), 1);
+        drop_index(&store);
+
+        assert!(store.update(&id, "after").is_err());
+        assert_eq!(store.get(&id).unwrap().body, "before");
+    }
+
+    #[test]
+    fn delete_rolls_back_the_row_when_the_index_write_fails() {
+        let store = Store::open(&db("atomic-delete")).unwrap();
+        let id = store.add("keep me", opts()).unwrap();
+        drop_index(&store);
+
+        assert!(store.delete(&id).is_err());
+        assert_eq!(store.get(&id).unwrap().body, "keep me");
+    }
+
+    #[test]
+    fn purge_rolls_back_the_row_when_the_index_write_fails() {
+        let store = Store::open(&db("atomic-purge")).unwrap();
+        store
+            .add(
+                "short lived",
+                AddOptions {
+                    ttl: Some(Duration::from_millis(1)),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+        drop_index(&store);
+
+        assert!(store.purge().is_err());
+        assert_eq!(row_count(&store), 1);
     }
 }

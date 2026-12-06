@@ -13,6 +13,7 @@ export type Hit = {
   id: string;
   name: string;
   snippet: string;
+  enc: boolean;
 };
 
 export type Paste = {

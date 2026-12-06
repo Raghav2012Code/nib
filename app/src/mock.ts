@@ -120,6 +120,7 @@ export const mockApi: Api = {
         id: row.paste.id,
         name: name(row.paste),
         snippet: `${before}\u0001${match}\u0002${after}`,
+        enc: row.paste.enc,
       });
     }
     return hits;

@@ -83,7 +83,7 @@ CREATE INDEX pastes_expires ON pastes (expires_at);
 CREATE VIRTUAL TABLE pastes_fts USING fts5 (id UNINDEXED, body, label, tokenize = 'trigram');
 ```
 
-- **FTS is a copy table** with an `id` column, written and removed by `nib-core` in the same call as the row. It holds the plaintext body of ordinary pastes and the plaintext label of sealed ones; a sealed body never enters it. `snippet()` therefore reads from the index, not from the store.
+- **FTS is a copy table** with an `id` column, written and removed by `nib-core` in the same transaction as the row. It holds the plaintext body of ordinary pastes and the plaintext label of sealed ones; a sealed body and an ordinary paste's label never enter it. `snippet()` therefore reads from the index, not from the store.
 - **Trigram tokenizer**, not `unicode61`: content is code, and trigram gives substring matching (`"tokio::spawn"`, `parse_args`) that `unicode61` cannot. Trade-off: queries shorter than 3 characters return nothing, and the index is larger. Revisit if it disappoints.
 - **Expiry is lazy.** Every store open first runs `DELETE FROM pastes WHERE expires_at <= ?` plus the matching FTS rows. No background job, no daemon.
 - **Migrations:** `PRAGMA user_version` ladder. Version 1 creates the schema above.
@@ -114,7 +114,7 @@ pub struct Store { /* Connection */ }
 
 pub struct AddOptions { pub ttl: Option<Duration>, pub secret: Option<String>, pub label: Option<String> }
 pub struct Summary { pub id: String, pub name: String, pub size: u64, pub created_at: i64, pub enc: bool }
-pub struct Hit { pub id: String, pub name: String, pub snippet: String }
+pub struct Hit { pub id: String, pub name: String, pub snippet: String, pub enc: bool }
 
 impl Store {
     pub fn open_default() -> Result<Store>;

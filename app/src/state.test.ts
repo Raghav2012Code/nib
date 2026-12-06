@@ -271,10 +271,10 @@ describe("app state", () => {
     ]);
 
     api.pendingSearches[1].d.resolve([
-      { id: "bbbb", name: "beta", snippet: "beta" },
+      { id: "bbbb", name: "beta", snippet: "beta", enc: false },
     ]);
     api.pendingSearches[0].d.resolve([
-      { id: "aaaa", name: "alpha", snippet: "alpha" },
+      { id: "aaaa", name: "alpha", snippet: "alpha", enc: false },
     ]);
     await Promise.all([first, second]);
 
@@ -307,7 +307,7 @@ describe("app state", () => {
     const state = createAppState(api);
     await state.boot();
     api.hits.set("alpha", [
-      { id: "aaaa", name: "alpha", snippet: "alpha" },
+      { id: "aaaa", name: "alpha", snippet: "alpha", enc: false },
     ]);
     await state.setQuery("alpha");
     expect(state.snapshot().hits.map((hit) => hit.id)).toEqual(["aaaa"]);
