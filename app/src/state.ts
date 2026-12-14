@@ -1,5 +1,8 @@
 import type { Api, Hit, Paste, Summary } from "./api";
 
+// Mirrors nib-core's MAX_BODY (crates/nib-core/src/store.rs); a test pins the two together.
+export const MAX_BODY_BYTES = 64 * 1024;
+
 export type Compose = {
   id: string | null;
   body: string;
@@ -262,6 +265,11 @@ export function createAppState(api: Api) {
     }
     if (!draft.body.trim()) {
       flash("nothing to store", true);
+      return;
+    }
+    const bytes = new TextEncoder().encode(draft.body).length;
+    if (bytes > MAX_BODY_BYTES) {
+      flash(`paste is ${bytes} bytes, the limit is ${MAX_BODY_BYTES}`, true);
       return;
     }
     if (draft.seal) {
