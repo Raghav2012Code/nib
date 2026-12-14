@@ -2,24 +2,28 @@
   <img src="assets/nib-appicon.svg" width="128" height="128" alt="nib">
 </p>
 
-<p align="center"><b>Text lives here. Nothing leaves the machine.</b></p>
+<h1 align="center">nib</h1>
 
-<p align="center">
-  github.com/Raghav2012Code/nib — source and spec.<br>
-  Liked nib? <a href="https://github.com/Raghav2012Code/nib">Star it there</a>, one click is enough.
-</p>
+<hr>
 
 <p align="center">
   <a href="https://raghav2012code.github.io/nib/"><img src="https://img.shields.io/badge/docs-read%20the%20spec-b4531f?style=flat-square" alt="Docs"></a>
-  <a href="docs/spec.md"><img src="https://img.shields.io/badge/spec-in%20the%20repo-3d5e80?style=flat-square" alt="Spec in the repo"></a>
   <a href="https://github.com/Raghav2012Code/nib/actions/workflows/ci.yml"><img src="https://github.com/Raghav2012Code/nib/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/status-pre--alpha-8f8d87?style=flat-square" alt="Pre-alpha">
   <img src="https://img.shields.io/badge/license-MIT-3d5e80?style=flat-square" alt="MIT">
 </p>
 
-A native Windows app over one local store. Windows 10 and 11 first. Plain text, up to 64 KB a paste.
+<p align="center"><b>Text lives here. Nothing leaves the machine.</b> A native Windows app over one local store. Windows 10 and 11 first. Plain text, up to 64 KB a paste.</p>
 
-**Pre-alpha.** 0.3.1 ships the window alone; the terminal client is gone. Nothing is code-signed yet.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/window-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/window-light.png">
+    <img src="assets/readme/window-light.png" alt="The nib window in light and dark themes">
+  </picture>
+</p>
+
+Nib keeps every paste in one local SQLite store on your disk, with no account and no network. The two-pane window lists pastes on the left and shows the selected one on the right, searchable from the keyboard. Any paste can be sealed with its own passphrase, so a secret stays unreadable in the store file. Nib is pre-alpha: 0.3.1 ships the window alone, the terminal client is gone, and nothing is code-signed yet.
 
 ## What it is
 
@@ -60,3 +64,5 @@ cd app && npm install && npm run tauri dev
 ## License
 
 MIT
+
+If nib earns a place on your machine, a star on [GitHub](https://github.com/Raghav2012Code/nib) is a quiet way to say so.
