@@ -4,7 +4,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 
 const config: Config = {
   title: 'nib',
-  tagline: 'Offline pastebin for your terminal.',
+  tagline: 'Offline pastebin for your desktop.',
   favicon: 'img/nib-appicon.svg',
 
   future: {

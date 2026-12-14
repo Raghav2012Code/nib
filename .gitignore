@@ -8,9 +8,7 @@ dist/
 .generated/
 
 # Local data
-*.db
-*.db-wal
-*.db-shm
+*.db*
 
 # OS
 Thumbs.db
@@ -18,7 +16,7 @@ Thumbs.db
 desktop.ini
 
 # Editors
-.vscode/
+.vscode/*
 .idea/
 *.swp
 

@@ -19,7 +19,7 @@
 
 A native Windows app over one local store. Windows 10 and 11 first. Plain text, up to 64 KB a paste.
 
-**Pre-alpha.** 0.3.0 ships the window alone; the terminal client is gone. Nothing is code-signed yet.
+**Pre-alpha.** 0.3.1 ships the window alone; the terminal client is gone. Nothing is code-signed yet.
 
 ## What it is
 
@@ -49,7 +49,7 @@ The same pages are published at **https://raghav2012code.github.io/nib/** — bu
 
 Download from [releases](https://github.com/Raghav2012Code/nib/releases):
 
-- **`nib_0.3.0_x64-setup.exe`** — current-user install, no admin. Unsigned, so SmartScreen warns: "More info", then "Run anyway".
+- **`nib_0.3.1_x64-setup.exe`** — current-user install, no admin. Unsigned, so SmartScreen warns: "More info", then "Run anyway".
 
 From source:
 

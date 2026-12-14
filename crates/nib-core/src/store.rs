@@ -440,6 +440,20 @@ mod tests {
     }
 
     #[test]
+    fn reopening_lists_unchanged() {
+        let path = db("reopen");
+        {
+            let store = Store::open(&path).unwrap();
+            store.add("persisted text", opts()).unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let listed = store.list(10).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(store.get(&listed[0].id).unwrap().body, "persisted text");
+    }
+
+    #[test]
     fn round_trip_is_byte_exact() {
         let store = Store::open(&db("roundtrip")).unwrap();
         let body = "fn main() {\n\tprintln!(\"hi\");\n}\n";

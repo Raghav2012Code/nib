@@ -1,6 +1,6 @@
 # Nib — design spec
 
-**Status:** implemented in 0.3.0 · **Date:** 2026-12-01
+**Status:** implemented in 0.3.1 · **Date:** 2026-12-01
 
 ## 1. What it is
 
@@ -129,7 +129,7 @@ impl Store {
 }
 ```
 
-`name` is derived, never stored: first non-empty line, whitespace collapsed, cut at 80 chars; `untitled` if empty; for secrets, `label` if set, else `<id> (secret)`.
+`name` is derived, never stored: first non-empty line, whitespace collapsed, cut at 80 chars; `untitled` if empty; for secrets, `label` if set, else `secret <id>`.
 
 ## 6. App
 
