@@ -103,7 +103,7 @@ function rows(snap: Snapshot): Row[] {
       text: hit.name,
       meta: item ? ago(item.createdAt) : "",
       createdAt: item?.createdAt,
-      enc: false,
+      enc: hit.enc,
       match: splitSnippet(hit.snippet) ?? undefined,
     };
   });
@@ -244,8 +244,8 @@ function rowNode(row: Row): HTMLButtonElement {
     label.append(document.createTextNode(row.match.after));
   } else {
     label.textContent = row.text;
-    if (row.enc) label.prepend(node("span", "seal", "▪ "));
   }
+  if (row.enc) label.prepend(node("span", "seal", "▪ "));
   const meta = node("span", "meta", row.meta);
   if (row.createdAt !== undefined) meta.dataset.createdAt = String(row.createdAt);
   button.append(label, meta);
