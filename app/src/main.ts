@@ -74,7 +74,7 @@ function rows(snap: Snapshot): Row[] {
     id: hit.id,
     text: hit.name,
     meta: "",
-    enc: false,
+    enc: hit.enc,
     match: splitSnippet(hit.snippet) ?? undefined,
   }));
 }
@@ -172,8 +172,8 @@ function renderList(snap: Snapshot): void {
       label.append(document.createTextNode(row.match.after));
     } else {
       label.textContent = row.text;
-      if (row.enc) label.prepend(node("span", "seal", "▪ "));
     }
+    if (row.enc) label.prepend(node("span", "seal", "▪ "));
     button.append(label, node("span", "meta", row.meta));
     return button;
   });
