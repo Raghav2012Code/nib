@@ -117,18 +117,32 @@ export function createAppState(api: Api) {
 
   async function refresh(keep?: string): Promise<boolean> {
     const seq = ++refreshSeq;
+    const oldIndex = visibleIds().indexOf(selectedId ?? "");
+    const q = query;
+    const qSeq = searchSeq;
+    const stale = () =>
+      seq !== refreshSeq || qSeq !== searchSeq || q !== query;
     try {
       const all = await api.list();
-      if (seq !== refreshSeq) return false;
+      if (stale()) return false;
+      // Rerun the active search before choosing a selection, so hits never
+      // show a deleted paste or miss a just-saved matching one. On failure
+      // nothing below runs, so previous hits/selection stay as they were.
+      const found = q ? await api.search(q, 20) : null;
+      if (stale()) return false;
       items = all;
-      if (keep) selectedId = keep;
+      hits = found ?? [];
       const ids = visibleIds();
-      if (!ids.some((id) => id === selectedId)) {
-        selectedId = ids[0] ?? null;
+      if (keep && ids.includes(keep)) {
+        selectedId = keep;
+      } else if (!selectedId || !ids.includes(selectedId)) {
+        selectedId = ids.length
+          ? ids[Math.min(Math.max(oldIndex, 0), ids.length - 1)]
+          : null;
       }
       return await loadPaste();
     } catch (error) {
-      if (seq !== refreshSeq) return false;
+      if (stale()) return false;
       fail(error);
       return false;
     }

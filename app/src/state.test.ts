@@ -37,6 +37,7 @@ class FakeApi implements Api {
   copyManual = false;
   searchManual = false;
   listError: unknown = null;
+  searchError: unknown = null;
   addError: unknown = null;
   updateError: unknown = null;
   removeError: unknown = null;
@@ -49,6 +50,7 @@ class FakeApi implements Api {
   pendingSearches: Array<{ query: string; d: Deferred<Hit[]> }> = [];
   copyCalls: Array<{ id: string; pass: string | null }> = [];
   updateCalls: Array<{ id: string; body: string }> = [];
+  searchCalls: string[] = [];
 
   list(): Promise<Summary[]> {
     if (this.listError !== null) return Promise.reject(this.listError);
@@ -79,12 +81,35 @@ class FakeApi implements Api {
   }
 
   search(query: string): Promise<Hit[]> {
+    this.searchCalls.push(query);
     if (this.searchManual) {
       const d = deferred<Hit[]>();
       this.pendingSearches.push({ query, d });
       return d.promise;
     }
-    return Promise.resolve(this.hits.get(query) ?? []);
+    if (this.searchError !== null) return Promise.reject(this.searchError);
+    return Promise.resolve([...(this.hits.get(query) ?? [])]);
+  }
+
+  // Keep seeded hit lists truthful as the store changes, like the real FTS.
+  private syncHit(paste: Paste): void {
+    for (const [q, list] of this.hits) {
+      const matches = paste.body.toLowerCase().includes(q.toLowerCase());
+      const present = list.some((hit) => hit.id === paste.id);
+      if (matches && !present) {
+        list.unshift({
+          id: paste.id,
+          name: paste.body,
+          snippet: paste.body,
+          enc: paste.enc,
+        });
+      } else if (!matches && present) {
+        this.hits.set(
+          q,
+          list.filter((hit) => hit.id !== paste.id),
+        );
+      }
+    }
   }
 
   add(input: AddInput): Promise<string> {
@@ -97,6 +122,7 @@ class FakeApi implements Api {
     };
     this.pastes.set(paste.id, paste);
     this.summaries.unshift(summary(paste));
+    this.syncHit(paste);
     return Promise.resolve(paste.id);
   }
 
@@ -104,7 +130,10 @@ class FakeApi implements Api {
     this.updateCalls.push({ id, body });
     if (this.updateError !== null) return Promise.reject(this.updateError);
     const paste = this.pastes.get(id);
-    if (paste) paste.body = body;
+    if (paste) {
+      paste.body = body;
+      this.syncHit(paste);
+    }
     return Promise.resolve();
   }
 
@@ -112,6 +141,12 @@ class FakeApi implements Api {
     if (this.removeError !== null) return Promise.reject(this.removeError);
     this.pastes.delete(id);
     this.summaries = this.summaries.filter((item) => item.id !== id);
+    for (const [q, list] of this.hits) {
+      this.hits.set(
+        q,
+        list.filter((hit) => hit.id !== id),
+      );
+    }
     return Promise.resolve();
   }
 
@@ -148,6 +183,10 @@ function fake(): FakeApi {
     api.summaries.push(summary(paste));
   }
   return api;
+}
+
+function hit(paste: Paste): Hit {
+  return { id: paste.id, name: paste.body, snippet: paste.body, enc: paste.enc };
 }
 
 beforeEach(() => {
@@ -436,6 +475,115 @@ describe("app state", () => {
       text: "cannot list",
       error: true,
     });
+  });
+
+  it("deletes the selected hit during a search and selects the next live hit", async () => {
+    const api = fake();
+    api.hits.set("match", [alpha, beta, sealed].map(hit));
+    const state = createAppState(api);
+    await state.boot();
+    await state.setQuery("match");
+    await state.select("bbbb");
+    expect(api.searchCalls).toEqual(["match"]);
+
+    state.requestDelete("bbbb");
+    await state.removeConfirmed("bbbb");
+
+    const snap = state.snapshot();
+    expect(api.searchCalls).toEqual(["match", "match"]);
+    expect(snap.hits.map((h) => h.id)).toEqual(["aaaa", "cccc"]);
+    expect(snap.hits).toHaveLength(2);
+    expect(snap.selectedId).toBe("cccc");
+    expect(snap.paste?.id).toBe("cccc");
+    expect(snap.flash).toEqual({ text: "deleted bbbb", error: false });
+  });
+
+  it("deleting the last hit selects the previous hit, deleting the only hit selects none", async () => {
+    const api = fake();
+    api.hits.set("match", [alpha, beta].map(hit));
+    const state = createAppState(api);
+    await state.boot();
+    await state.setQuery("match");
+    await state.select("bbbb");
+
+    state.requestDelete("bbbb");
+    await state.removeConfirmed("bbbb");
+
+    let snap = state.snapshot();
+    expect(snap.hits.map((h) => h.id)).toEqual(["aaaa"]);
+    expect(snap.hits).toHaveLength(1);
+    expect(snap.selectedId).toBe("aaaa");
+    expect(snap.paste?.id).toBe("aaaa");
+    expect(snap.flash).toEqual({ text: "deleted bbbb", error: false });
+
+    state.requestDelete("aaaa");
+    await state.removeConfirmed("aaaa");
+
+    snap = state.snapshot();
+    expect(snap.hits).toEqual([]);
+    expect(snap.selectedId).toBeNull();
+    expect(snap.paste).toBeNull();
+    expect(snap.flash).toEqual({ text: "deleted aaaa", error: false });
+    expect(api.searchCalls.filter((q) => q === "match")).toHaveLength(3);
+  });
+
+  it("selects and previews a saved paste that matches the active search", async () => {
+    const api = fake();
+    api.hits.set("alpha", [hit(alpha)]);
+    const state = createAppState(api);
+    await state.boot();
+    await state.setQuery("alpha");
+
+    state.openCompose();
+    state.setDraftBody("alpha, freshly saved");
+    await state.saveCompose();
+
+    const snap = state.snapshot();
+    expect(api.searchCalls.filter((q) => q === "alpha")).toHaveLength(2);
+    expect(snap.hits.map((h) => h.id)).toContain("new1");
+    expect(snap.hits).toHaveLength(2);
+    expect(snap.selectedId).toBe("new1");
+    expect(snap.paste?.id).toBe("new1");
+    expect(snap.paste?.body).toBe("alpha, freshly saved");
+    expect(snap.flash).toEqual({ text: "saved new1", error: false });
+  });
+
+  it("keeps a valid hit selected when a saved paste does not match the active search", async () => {
+    const api = fake();
+    api.hits.set("alpha", [hit(alpha)]);
+    const state = createAppState(api);
+    await state.boot();
+    await state.setQuery("alpha");
+
+    state.openCompose();
+    state.setDraftBody("nothing searchable here");
+    await state.saveCompose();
+
+    const snap = state.snapshot();
+    expect(api.searchCalls.filter((q) => q === "alpha")).toHaveLength(2);
+    expect(snap.hits.map((h) => h.id)).toEqual(["aaaa"]);
+    expect(snap.hits).toHaveLength(1);
+    expect(snap.selectedId).toBe("aaaa");
+    expect(snap.paste?.id).toBe("aaaa");
+    expect(snap.flash).toEqual({ text: "saved new1", error: false });
+  });
+
+  it("keeps the previous hits and reports the error when the search rerun fails", async () => {
+    const api = fake();
+    api.hits.set("match", [alpha, beta].map(hit));
+    const state = createAppState(api);
+    await state.boot();
+    await state.setQuery("match");
+    await state.select("bbbb");
+
+    api.searchError = "search failed";
+    state.requestDelete("bbbb");
+    await state.removeConfirmed("bbbb");
+
+    const snap = state.snapshot();
+    expect(snap.hits.map((h) => h.id)).toEqual(["aaaa", "bbbb"]);
+    expect(snap.selectedId).toBe("bbbb");
+    expect(snap.flash).toEqual({ text: "search failed", error: true });
   });
 
   it("allows Ctrl+E only from browse with no field focused", () => {
