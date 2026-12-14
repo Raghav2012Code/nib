@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -63,18 +64,18 @@ impl Store {
     }
 
     pub fn open_default() -> Result<Store> {
-        let path = match std::env::var_os("NIB_DB") {
-            Some(p) => PathBuf::from(p),
-            None => dirs::data_dir()
-                .ok_or_else(|| Error::Message("no data directory".into()))?
-                .join("nib")
-                .join("nib.db"),
-        };
+        let path = store_path(std::env::var_os("NIB_DB").as_deref())?;
         Store::open(&path)
     }
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Whether `candidate` names this store's own file, including a
+    /// non-canonical spelling of the same path.
+    pub fn is_store_path(&self, candidate: &Path) -> bool {
+        same_file(&self.path, candidate)
     }
 
     fn migrate(&self) -> Result<()> {
@@ -295,6 +296,31 @@ impl Store {
     }
 }
 
+fn store_path(env: Option<&OsStr>) -> Result<PathBuf> {
+    if let Some(value) = env {
+        match value.to_str() {
+            Some(text) if !text.trim().is_empty() => return Ok(PathBuf::from(text)),
+            Some(_) => {}
+            // A non-UTF-8 value cannot be blank; honour it as set.
+            None => return Ok(PathBuf::from(value)),
+        }
+    }
+    Ok(dirs::data_dir()
+        .ok_or_else(|| Error::Message("no data directory".into()))?
+        .join("nib")
+        .join("nib.db"))
+}
+
+fn same_file(store: &Path, candidate: &Path) -> bool {
+    match (
+        std::fs::canonicalize(store),
+        std::fs::canonicalize(candidate),
+    ) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => store == candidate,
+    }
+}
+
 fn index(conn: &Connection, id: &str, body: &str, label: Option<&str>) -> Result<()> {
     let label = label.unwrap_or("");
     if body.is_empty() && label.is_empty() {
@@ -381,6 +407,36 @@ mod tests {
             .conn
             .query_row("SELECT COUNT(*) FROM pastes", [], |r| r.get(0))
             .unwrap()
+    }
+
+    #[test]
+    fn empty_nib_db_falls_back_to_the_default_store() {
+        let default = store_path(None).unwrap();
+
+        assert_eq!(store_path(Some(std::ffi::OsStr::new(""))).unwrap(), default);
+        assert_eq!(
+            store_path(Some(std::ffi::OsStr::new("  \t "))).unwrap(),
+            default
+        );
+        assert_eq!(
+            store_path(Some(std::ffi::OsStr::new("custom.db"))).unwrap(),
+            PathBuf::from("custom.db")
+        );
+    }
+
+    #[test]
+    fn is_store_path_recognises_the_store_file() {
+        let store = Store::open(&db("same-file")).unwrap();
+        let path = store.path().to_path_buf();
+
+        assert!(store.is_store_path(&path));
+
+        let parent = path.parent().unwrap();
+        let spelled = parent.join(format!("./{}", path.file_name().unwrap().to_string_lossy()));
+        assert!(store.is_store_path(&spelled));
+
+        assert!(!store.is_store_path(&parent.join("other.db")));
+        assert!(!store.is_store_path(&db("other-file")));
     }
 
     #[test]

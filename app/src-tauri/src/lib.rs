@@ -139,6 +139,9 @@ fn copy_paste(id: String, passphrase: Option<String>) -> Result<(), String> {
 #[tauri::command]
 fn export_paste(id: String, path: String, passphrase: Option<String>) -> Result<(), String> {
     let store = open()?;
+    if store.is_store_path(Path::new(&path)) {
+        return Err("cannot export over the nib store".into());
+    }
     let text = plaintext(&store, &id, passphrase)?;
     std::fs::write(Path::new(&path), text).map_err(|e| format!("cannot write {path}: {e}"))
 }

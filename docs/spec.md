@@ -64,7 +64,7 @@ nib/
 
 ## 4. Data
 
-Default location: `%APPDATA%\nib\nib.db` (override with `NIB_DB`, used by tests).
+Default location: `%APPDATA%\nib\nib.db` (override with `NIB_DB`, used by tests; an empty or whitespace-only value is treated as unset).
 
 ```sql
 PRAGMA journal_mode = WAL;
@@ -125,6 +125,7 @@ impl Store {
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Hit>>;
     pub fn update(&self, id_or_prefix: &str, body: &str) -> Result<()>;
     pub fn delete(&self, id_or_prefix: &str) -> Result<()>;
+    pub fn is_store_path(&self, candidate: &Path) -> bool;              // export guard
 }
 ```
 
@@ -135,7 +136,7 @@ impl Store {
 One window, two panes: list left (ID, derived name, age; newest first), preview right (monospace, wraps, selectable, read-only). Search field pinned above the list, full-text, debounced 100 ms.
 
 - `N` new paste → inline composer at the top of the preview pane; `Ctrl+Enter` saves, `Esc` cancels. The composer carries `expires` (never, 1 hour, 1 day, 7 days), a `seal` toggle that reveals label / passphrase / confirm, and a live character count.
-- `Enter` copies the selected paste. `E` edits. `Del` asks once in the footer, then deletes. `Ctrl+E` exports through a save dialog. `/` focuses search, `j`/`k` or the arrows move.
+- `Enter` copies the selected paste. `E` edits. `Del` asks once in the footer, then deletes. `Ctrl+E` exports through a save dialog and refuses to write over the store. `/` focuses search, `j`/`k` or the arrows move.
 - Secret pastes show a locked preview with a passphrase field; nothing is decrypted until it is typed, and the header then reads `sealed · unlocked`.
 - Empty store: a one-line hint and the shortcut to add, nothing else.
 - Errors appear as a single line in the footer, never a modal.
