@@ -235,6 +235,7 @@ function renderLock(snap: Snapshot): void {
   const input = node("input", "lock-input");
   input.type = "password";
   input.placeholder = "passphrase";
+  input.setAttribute("aria-label", "passphrase");
   input.value = snap.lockPass;
   input.addEventListener("input", () => {
     state.setLockPass(input.value);
@@ -323,6 +324,7 @@ function renderCompose(draft: Compose): void {
 
     const label = node("input", "opt-text");
     label.placeholder = "label (stays readable)";
+    label.setAttribute("aria-label", "label");
     label.value = draft.label;
     label.addEventListener("input", () => {
       state.setDraftLabel(label.value);
@@ -331,6 +333,7 @@ function renderCompose(draft: Compose): void {
     const pass = node("input", "opt-text");
     pass.type = "password";
     pass.placeholder = "passphrase";
+    pass.setAttribute("aria-label", "passphrase");
     pass.value = draft.pass;
     pass.addEventListener("input", () => {
       state.setDraftPass(pass.value);
@@ -339,6 +342,7 @@ function renderCompose(draft: Compose): void {
     const again = node("input", "opt-text");
     again.type = "password";
     again.placeholder = "passphrase again";
+    again.setAttribute("aria-label", "passphrase again");
     again.value = draft.confirm;
     again.addEventListener("input", () => {
       state.setDraftConfirm(again.value);
