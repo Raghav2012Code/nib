@@ -25,6 +25,10 @@ type Row = {
 
 let state: AppState;
 let searchTimer: number | undefined;
+let cachedList: Row[] | null = null;
+let cachedEmptyText = "";
+let rowById = new Map<string, HTMLButtonElement>();
+let renderedSelectedId: string | null = null;
 
 void boot();
 
@@ -149,35 +153,85 @@ function render(): void {
 function renderList(snap: Snapshot): void {
   const list = rows(snap);
   if (!list.length) {
-    const empty = node("div", "list-empty");
-    empty.textContent = snap.query ? "no matches" : "nothing stored yet";
-    el.list.replaceChildren(empty);
+    const text = snap.query ? "no matches" : "nothing stored yet";
+    if (cachedList !== null || cachedEmptyText !== text) {
+      const empty = node("div", "list-empty");
+      empty.textContent = text;
+      el.list.replaceChildren(empty);
+      cachedList = null;
+      cachedEmptyText = text;
+      rowById.clear();
+      renderedSelectedId = null;
+    }
     return;
   }
-  const nodes = list.map((row) => {
-    const button = node("button", "row");
-    button.type = "button";
-    button.tabIndex = -1;
-    button.dataset.id = row.id;
-    button.setAttribute("role", "option");
-    if (row.id === snap.selectedId) button.setAttribute("aria-selected", "true");
 
-    button.append(node("span", "pid", row.id));
+  // Rebuild rows only when the result set itself changes; a selection-only
+  // render reuses the same elements (and the list's scroll position).
+  if (!cachedList || !sameRows(cachedList, list)) {
+    rowById = new Map(list.map((row) => [row.id, rowNode(row)]));
+    el.list.replaceChildren(...rowById.values());
+    cachedList = list;
+    cachedEmptyText = "";
+    renderedSelectedId = null;
+  }
 
-    const label = node("span", "label");
-    if (row.match) {
-      label.append(document.createTextNode("…"));
-      label.append(document.createTextNode(row.match.before.trimStart()));
-      label.append(node("mark", "", row.match.hit));
-      label.append(document.createTextNode(row.match.after));
-    } else {
-      label.textContent = row.text;
-      if (row.enc) label.prepend(node("span", "seal", "▪ "));
-    }
-    button.append(label, node("span", "meta", row.meta));
-    return button;
-  });
-  el.list.replaceChildren(...nodes);
+  if (renderedSelectedId === snap.selectedId) return;
+  rowById.get(renderedSelectedId ?? "")?.removeAttribute("aria-selected");
+  const selected = snap.selectedId ? rowById.get(snap.selectedId) : undefined;
+  selected?.setAttribute("aria-selected", "true");
+  renderedSelectedId = snap.selectedId;
+  if (selected) ensureVisible(selected);
+}
+
+function sameRows(a: Row[], b: Row[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (row, i) =>
+        row.id === b[i].id &&
+        row.text === b[i].text &&
+        row.meta === b[i].meta &&
+        row.enc === b[i].enc &&
+        row.match?.before === b[i].match?.before &&
+        row.match?.hit === b[i].match?.hit &&
+        row.match?.after === b[i].match?.after,
+    )
+  );
+}
+
+function rowNode(row: Row): HTMLButtonElement {
+  const button = node("button", "row");
+  button.type = "button";
+  button.tabIndex = -1;
+  button.dataset.id = row.id;
+  button.setAttribute("role", "option");
+
+  button.append(node("span", "pid", row.id));
+
+  const label = node("span", "label");
+  label.title = row.text;
+  if (row.match) {
+    label.append(document.createTextNode("…"));
+    label.append(document.createTextNode(row.match.before.trimStart()));
+    label.append(node("mark", "", row.match.hit));
+    label.append(document.createTextNode(row.match.after));
+  } else {
+    label.textContent = row.text;
+    if (row.enc) label.prepend(node("span", "seal", "▪ "));
+  }
+  button.append(label, node("span", "meta", row.meta));
+  return button;
+}
+
+function ensureVisible(row: HTMLButtonElement): void {
+  const listRect = el.list.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  if (rowRect.top < listRect.top) {
+    el.list.scrollTop -= listRect.top - rowRect.top;
+  } else if (rowRect.bottom > listRect.bottom) {
+    el.list.scrollTop += rowRect.bottom - listRect.bottom;
+  }
 }
 
 function renderPreview(snap: Snapshot): void {
