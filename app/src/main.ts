@@ -11,7 +11,10 @@ const el = {
   list: document.getElementById("list") as HTMLDivElement,
   preview: document.getElementById("preview") as HTMLElement,
   search: document.getElementById("search") as HTMLInputElement,
-  status: document.getElementById("status") as HTMLElement,
+  confirm: document.getElementById("confirm") as HTMLElement,
+  hintList: document.getElementById("hint-list") as HTMLElement,
+  live: document.getElementById("live") as HTMLElement,
+  flashSide: document.getElementById("flash-side") as HTMLElement,
   count: document.getElementById("count") as HTMLSpanElement,
 };
 
@@ -353,34 +356,45 @@ function renderCompose(draft: Compose): void {
 }
 
 function renderStatus(snap: Snapshot): void {
-  const left = node("div", "hints");
-  const right = node("div", "flash");
+  const left: HTMLElement[] = [];
+  const right: HTMLElement[] = [];
 
   if (snap.confirmDelete) {
-    left.append(node("span", "danger", `delete ${snap.confirmDelete}?`));
-    left.append(hint("Enter", "confirm"), hint("Esc", "cancel"));
+    left.push(hint("Enter", "confirm"), hint("Esc", "cancel"));
   } else if (snap.mode === "compose") {
-    left.append(hint("Ctrl+Enter", "save"), hint("Esc", "cancel"));
-    right.append(node("span", "muted", "one paste, 64 KB at most"));
+    left.push(hint("Ctrl+Enter", "save"), hint("Esc", "cancel"));
+    right.push(node("span", "muted", "one paste, 64 KB at most"));
   } else if (snap.paste?.enc && snap.revealed === null) {
-    left.append(hint("type", "passphrase"), hint("Enter", "unlock"));
+    left.push(hint("type", "passphrase"), hint("Enter", "unlock"));
   } else {
-    left.append(
+    left.push(
       hint("N", "new"),
       hint("E", "edit"),
       hint("⌫", "delete"),
       hint("Ctrl+E", "export"),
     );
-    right.append(hint("↑↓", "move"), hint("Enter", "copy"));
+    right.push(hint("↑↓", "move"), hint("Enter", "copy"));
   }
 
-  if (snap.flash) {
-    right.replaceChildren(
-      node("span", snap.flash.error ? "danger" : "ok", snap.flash.text),
-    );
-  }
+  el.hintList.replaceChildren(...left);
+  el.flashSide.replaceChildren(...(snap.flash ? [] : right));
+  announce(
+    el.confirm,
+    snap.confirmDelete ? `delete ${snap.confirmDelete}?` : "",
+    "danger",
+  );
+  announce(
+    el.live,
+    snap.flash?.text ?? "",
+    snap.flash ? (snap.flash.error ? "danger" : "ok") : "",
+  );
+}
 
-  el.status.replaceChildren(left, right);
+// Only touch a live region when its message changes, so an unchanged
+// flash or confirmation is not re-announced on every render.
+function announce(element: HTMLElement, text: string, cls: string): void {
+  if (element.textContent !== text) element.textContent = text;
+  if (element.className !== cls) element.className = cls;
 }
 
 function hint(key: string, label: string): HTMLElement {

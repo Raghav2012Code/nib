@@ -422,11 +422,20 @@ kbd {
 }
 
 .hints,
-.flash {
+.flash,
+.hint-list,
+.flash-side {
   display: flex;
   align-items: center;
   gap: 14px;
   white-space: nowrap;
+}
+
+#confirm:empty,
+#live:empty,
+#hint-list:empty,
+#flash-side:empty {
+  display: none;
 }
 
 .hint {

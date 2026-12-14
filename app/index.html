@@ -33,7 +33,16 @@
         <section id="preview" class="preview"></section>
       </main>
 
-      <footer id="status" class="status" role="status" aria-live="polite"></footer>
+      <footer id="status" class="status">
+        <div class="hints">
+          <span id="confirm" class="danger" role="status" aria-live="polite"></span>
+          <span id="hint-list" class="hint-list"></span>
+        </div>
+        <div class="flash">
+          <span id="live" role="status" aria-live="polite"></span>
+          <span id="flash-side" class="flash-side"></span>
+        </div>
+      </footer>
     </div>
   </body>
 </html>
