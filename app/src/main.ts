@@ -2,6 +2,7 @@ import { type Api, tauriApi } from "./api";
 import {
   canExportFromKey,
   createAppState,
+  MAX_BODY_BYTES,
   type AppState,
   type Compose,
   type Snapshot,
@@ -272,8 +273,9 @@ function renderCompose(draft: Compose): void {
 
   const count = node("span", "charcount");
   const updateCount = () => {
-    const n = editor.value.length;
-    count.textContent = `${n} char${n === 1 ? "" : "s"}`;
+    const bytes = new TextEncoder().encode(editor.value).length;
+    count.textContent = `${bytes} / ${MAX_BODY_BYTES} bytes`;
+    count.classList.toggle("danger", bytes >= MAX_BODY_BYTES - 1024);
   };
   updateCount();
   editor.addEventListener("input", () => {

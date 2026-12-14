@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AddInput, Api, Hit, Paste, Summary } from "./api";
-import { canExportFromKey, createAppState } from "./state";
+import { canExportFromKey, createAppState, MAX_BODY_BYTES } from "./state";
+import storeSource from "../../crates/nib-core/src/store.rs?raw";
 
 type Deferred<T> = {
   promise: Promise<T>;
@@ -459,6 +460,50 @@ describe("app state", () => {
     expect(snap.mode).toBe("compose");
     expect(api.updateCalls).toHaveLength(0);
     expect(api.pastes.get("aaaa")?.body).toBe("alpha");
+  });
+
+  it("refuses a paste over the byte limit locally, on both add and update", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+
+    // 32,769 two-byte chars: over the limit in bytes, well under it in chars.
+    state.openCompose();
+    state.setDraftBody("é".repeat(32769));
+    await state.saveCompose();
+    expect(state.snapshot().flash).toEqual({
+      text: "paste is 65538 bytes, the limit is 65536",
+      error: true,
+    });
+    expect(state.snapshot().mode).toBe("compose");
+    expect(api.pastes.get("new1")).toBeUndefined();
+
+    state.openCompose(alpha);
+    state.setDraftBody("x".repeat(MAX_BODY_BYTES + 1));
+    await state.saveCompose();
+    expect(api.updateCalls).toHaveLength(0);
+    expect(api.pastes.get("aaaa")?.body).toBe("alpha");
+  });
+
+  it("saves a paste of exactly the byte limit", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+
+    state.openCompose();
+    state.setDraftBody("é".repeat(32768)); // 65,536 bytes exactly
+    await state.saveCompose();
+
+    const snap = state.snapshot();
+    expect(snap.mode).toBe("browse");
+    expect(snap.paste?.body).toBe("é".repeat(32768));
+    expect(snap.flash).toEqual({ text: "saved new1", error: false });
+  });
+
+  it("keeps the ui byte limit in step with nib-core", () => {
+    const match = storeSource.match(/MAX_BODY: usize = (\d+) \* (\d+)/);
+    expect(match).not.toBeNull();
+    expect(MAX_BODY_BYTES).toBe(Number(match![1]) * Number(match![2]));
   });
 
   it("does not claim a save succeeded when the refresh fails", async () => {
