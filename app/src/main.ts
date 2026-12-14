@@ -1,3 +1,4 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type Api, tauriApi } from "./api";
 import {
   canExportFromKey,
@@ -29,11 +30,19 @@ let searchTimer: number | undefined;
 void boot();
 
 async function boot(): Promise<void> {
-  const api = await pickApi();
-  state = createAppState(api);
-  state.subscribe(render);
-  bind();
-  await state.boot();
+  try {
+    const api = await pickApi();
+    state = createAppState(api);
+    state.subscribe(render);
+    bind();
+    await state.boot();
+  } finally {
+    // Window starts hidden (tauri.conf.json) so its light launch background
+    // never shows in dark mode; reveal it only after the first render.
+    if ("__TAURI_INTERNALS__" in window) {
+      await getCurrentWindow().show();
+    }
+  }
 }
 
 async function pickApi(): Promise<Api> {
