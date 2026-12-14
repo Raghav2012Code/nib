@@ -156,12 +156,13 @@ kbd {
   cursor: default;
 }
 
-.row:hover {
+.row:hover:not([aria-selected="true"]) {
   background: var(--tint);
 }
 
 .row[aria-selected="true"] {
   background: var(--tint);
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
   border-left-color: var(--accent);
 }
 
