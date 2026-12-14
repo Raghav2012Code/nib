@@ -24,6 +24,7 @@ export type Snapshot = {
   mode: Mode;
   compose: Compose | null;
   confirmDelete: string | null;
+  confirmDiscard: boolean;
   flash: { text: string; error: boolean } | null;
   focusTarget: FocusTarget;
 };
@@ -40,6 +41,7 @@ export function createAppState(api: Api) {
   let mode: Mode = "browse";
   let compose: Compose | null = null;
   let confirmDelete: string | null = null;
+  let confirmDiscard = false;
   let flashText: { text: string; error: boolean } | null = null;
   let focusTarget: FocusTarget = null;
 
@@ -64,6 +66,7 @@ export function createAppState(api: Api) {
       mode,
       compose: compose ? { ...compose } : null,
       confirmDelete,
+      confirmDiscard,
       flash: flashText ? { ...flashText } : null,
       focusTarget,
     };
@@ -153,11 +156,13 @@ export function createAppState(api: Api) {
   }
 
   async function select(id: string): Promise<void> {
+    if (mode === "compose") return;
     if (!visibleIds().some((visible) => visible === id)) return;
     selectedId = id;
     mode = "browse";
     compose = null;
     confirmDelete = null;
+    confirmDiscard = false;
     await loadPaste();
   }
 
@@ -197,12 +202,14 @@ export function createAppState(api: Api) {
   }
 
   function openCompose(pasteToEdit?: Paste): void {
+    if (mode === "compose") return;
     if (pasteToEdit?.enc) {
       flash(`${pasteToEdit.id} is sealed, edit needs its passphrase`, true);
       return;
     }
     mode = "compose";
     confirmDelete = null;
+    confirmDiscard = false;
     compose = {
       id: pasteToEdit?.id ?? null,
       body: pasteToEdit?.body ?? "",
@@ -217,8 +224,28 @@ export function createAppState(api: Api) {
   }
 
   function closeCompose(): void {
+    if (!compose) return;
+    if (compose.body.trim()) {
+      confirmDiscard = true;
+      notify();
+      return;
+    }
+    confirmDiscard = false;
     mode = "browse";
     compose = null;
+    notify();
+  }
+
+  function discardCompose(): void {
+    confirmDiscard = false;
+    mode = "browse";
+    compose = null;
+    notify();
+  }
+
+  function cancelDiscard(): void {
+    confirmDiscard = false;
+    focusTarget = "editor";
     notify();
   }
 
@@ -280,6 +307,7 @@ export function createAppState(api: Api) {
         if (compose !== draft) return;
         mode = "browse";
         compose = null;
+        confirmDiscard = false;
         if (await refresh(draft.id)) flash(`updated ${draft.id}`);
       } else {
         const id = await api.add({
@@ -291,6 +319,7 @@ export function createAppState(api: Api) {
         if (compose !== draft) return;
         mode = "browse";
         compose = null;
+        confirmDiscard = false;
         if (await refresh(id)) flash(`saved ${id}`);
       }
     } catch (error) {
@@ -415,6 +444,8 @@ export function createAppState(api: Api) {
     setQuery,
     openCompose,
     closeCompose,
+    discardCompose,
+    cancelDiscard,
     setDraftBody,
     setDraftTtl,
     setDraftSeal,

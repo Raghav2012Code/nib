@@ -586,6 +586,100 @@ describe("app state", () => {
     expect(snap.flash).toEqual({ text: "search failed", error: true });
   });
 
+  it("asks before discarding a non-empty draft and keeps the selection", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+    await state.select("bbbb");
+
+    state.openCompose();
+    state.setDraftBody("half written");
+    state.closeCompose();
+
+    let snap = state.snapshot();
+    expect(snap.mode).toBe("compose");
+    expect(snap.confirmDiscard).toBe(true);
+    expect(snap.confirmDelete).toBeNull();
+    expect(snap.compose?.body).toBe("half written");
+    expect(snap.selectedId).toBe("bbbb");
+
+    state.discardCompose();
+    snap = state.snapshot();
+    expect(snap.mode).toBe("browse");
+    expect(snap.compose).toBeNull();
+    expect(snap.confirmDiscard).toBe(false);
+    expect(snap.selectedId).toBe("bbbb");
+  });
+
+  it("cancels a discard prompt with the draft exactly as it was", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+
+    state.openCompose(alpha);
+    state.setDraftBody("changed body");
+    state.closeCompose();
+    expect(state.snapshot().confirmDiscard).toBe(true);
+
+    state.cancelDiscard();
+    const snap = state.snapshot();
+    expect(snap.mode).toBe("compose");
+    expect(snap.confirmDiscard).toBe(false);
+    expect(snap.compose).toEqual({
+      id: "aaaa",
+      body: "changed body",
+      ttl: 0,
+      seal: false,
+      label: "",
+      pass: "",
+      confirm: "",
+    });
+    expect(snap.focusTarget).toBe("editor");
+  });
+
+  it("closes an empty or whitespace-only composer immediately", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+
+    state.openCompose();
+    state.closeCompose();
+    let snap = state.snapshot();
+    expect(snap.mode).toBe("browse");
+    expect(snap.compose).toBeNull();
+    expect(snap.confirmDiscard).toBe(false);
+
+    state.openCompose();
+    state.setDraftBody("  \n\t ");
+    state.closeCompose();
+    snap = state.snapshot();
+    expect(snap.mode).toBe("browse");
+    expect(snap.compose).toBeNull();
+    expect(snap.confirmDiscard).toBe(false);
+  });
+
+  it("does not replace or discard the draft from browse actions while composing", async () => {
+    const api = fake();
+    const state = createAppState(api);
+    await state.boot();
+    await state.select("bbbb");
+
+    state.openCompose();
+    state.setDraftBody("keep me");
+
+    await state.select("aaaa");
+    await state.move(1);
+    state.openCompose();
+    state.openCompose(alpha);
+
+    const snap = state.snapshot();
+    expect(snap.mode).toBe("compose");
+    expect(snap.compose?.body).toBe("keep me");
+    expect(snap.compose?.id).toBeNull();
+    expect(snap.selectedId).toBe("bbbb");
+    expect(snap.confirmDiscard).toBe(false);
+  });
+
   it("allows Ctrl+E only from browse with no field focused", () => {
     expect(canExportFromKey("browse", false)).toBe(true);
     expect(canExportFromKey("browse", true)).toBe(false);

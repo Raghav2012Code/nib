@@ -359,6 +359,9 @@ function renderStatus(snap: Snapshot): void {
   if (snap.confirmDelete) {
     left.append(node("span", "danger", `delete ${snap.confirmDelete}?`));
     left.append(hint("Enter", "confirm"), hint("Esc", "cancel"));
+  } else if (snap.confirmDiscard) {
+    left.append(node("span", "danger", "discard draft?"));
+    left.append(hint("Enter", "confirm"), hint("Esc", "cancel"));
   } else if (snap.mode === "compose") {
     left.append(hint("Ctrl+Enter", "save"), hint("Esc", "cancel"));
     right.append(node("span", "muted", "one paste, 64 KB at most"));
@@ -410,6 +413,10 @@ async function onKey(event: KeyboardEvent): Promise<void> {
     target instanceof HTMLSelectElement;
 
   if (event.key === "Escape") {
+    if (snap.confirmDiscard) {
+      state.cancelDiscard();
+      return;
+    }
     if (snap.mode === "compose") {
       state.closeCompose();
       return;
@@ -427,9 +434,21 @@ async function onKey(event: KeyboardEvent): Promise<void> {
     return;
   }
 
-  if (snap.mode === "compose" && (event.ctrlKey || event.metaKey) && event.key === "Enter") {
-    event.preventDefault();
-    await state.saveCompose();
+  if (snap.mode === "compose") {
+    const modEnter = (event.ctrlKey || event.metaKey) && event.key === "Enter";
+    if (snap.confirmDiscard) {
+      if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        state.discardCompose();
+      } else if (modEnter) {
+        event.preventDefault();
+      }
+      return;
+    }
+    if (modEnter) {
+      event.preventDefault();
+      await state.saveCompose();
+    }
     return;
   }
 
