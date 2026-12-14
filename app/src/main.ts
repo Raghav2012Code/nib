@@ -20,12 +20,14 @@ type Row = {
   id: string;
   text: string;
   meta: string;
+  createdAt?: number;
   enc: boolean;
   match?: { before: string; hit: string; after: string };
 };
 
 let state: AppState;
 let searchTimer: number | undefined;
+let ageTimer: number | undefined;
 
 void boot();
 
@@ -58,6 +60,15 @@ async function pickApi(): Promise<Api> {
 
 function bind(): void {
   document.addEventListener("keydown", onKey);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      stopAgeTick();
+    } else {
+      refreshAges();
+      startAgeTick();
+    }
+  });
+  startAgeTick();
   el.search.addEventListener("input", () => {
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => void state.setQuery(el.search.value), 100);
@@ -76,16 +87,21 @@ function rows(snap: Snapshot): Row[] {
       id: item.id,
       text: item.name,
       meta: ago(item.createdAt),
+      createdAt: item.createdAt,
       enc: item.enc,
     }));
   }
-  return snap.hits.map((hit) => ({
-    id: hit.id,
-    text: hit.name,
-    meta: "",
-    enc: false,
-    match: splitSnippet(hit.snippet) ?? undefined,
-  }));
+  return snap.hits.map((hit) => {
+    const item = snap.items.find((entry) => entry.id === hit.id);
+    return {
+      id: hit.id,
+      text: hit.name,
+      meta: item ? ago(item.createdAt) : "",
+      createdAt: item?.createdAt,
+      enc: false,
+      match: splitSnippet(hit.snippet) ?? undefined,
+    };
+  });
 }
 
 function splitSnippet(snippet: string): Row["match"] | null {
@@ -183,7 +199,9 @@ function renderList(snap: Snapshot): void {
       label.textContent = row.text;
       if (row.enc) label.prepend(node("span", "seal", "▪ "));
     }
-    button.append(label, node("span", "meta", row.meta));
+    const meta = node("span", "meta", row.meta);
+    if (row.createdAt !== undefined) meta.dataset.createdAt = String(row.createdAt);
+    button.append(label, meta);
     return button;
   });
   el.list.replaceChildren(...nodes);
@@ -205,18 +223,24 @@ function renderPreview(snap: Snapshot): void {
   const item = snap.items.find((entry) => entry.id === snap.paste!.id);
   const head = node("div", "phead");
   head.append(node("span", "pid", snap.paste.id));
-  const meta = [
-    item ? fmtSize(item.size) : "",
-    item ? ago(item.createdAt) : "",
-    snap.paste.enc
-      ? snap.revealed === null
-        ? "sealed"
-        : "sealed · unlocked"
-      : "",
-  ]
-    .filter(Boolean)
-    .join("  ·  ");
-  head.append(node("span", "pmeta", meta));
+  const sealedText = snap.paste.enc
+    ? snap.revealed === null
+      ? "sealed"
+      : "sealed · unlocked"
+    : "";
+  const pmeta = node("span", "pmeta");
+  const segments: (string | HTMLSpanElement)[] = [];
+  if (item) segments.push(fmtSize(item.size), "  ·  ", ageSpan(item.createdAt));
+  if (sealedText) {
+    if (segments.length) segments.push("  ·  ");
+    segments.push(sealedText);
+  }
+  for (const segment of segments) {
+    pmeta.append(
+      typeof segment === "string" ? document.createTextNode(segment) : segment,
+    );
+  }
+  head.append(pmeta);
   el.preview.replaceChildren(head);
 
   if (snap.paste.enc && snap.revealed === null) {
@@ -496,6 +520,34 @@ async function onKey(event: KeyboardEvent): Promise<void> {
     case "Backspace":
       if (snap.selectedId) state.requestDelete(snap.selectedId);
       return;
+  }
+}
+
+function ageSpan(createdAt: number): HTMLSpanElement {
+  const span = node("span", "age", ago(createdAt));
+  span.dataset.createdAt = String(createdAt);
+  return span;
+}
+
+function startAgeTick(): void {
+  if (ageTimer !== undefined || document.hidden) return;
+  ageTimer = window.setInterval(refreshAges, 60_000);
+}
+
+function stopAgeTick(): void {
+  if (ageTimer === undefined) return;
+  window.clearInterval(ageTimer);
+  ageTimer = undefined;
+}
+
+// Rewrites only the age spans; list, preview, focus and drafts are untouched.
+function refreshAges(): void {
+  if (document.hidden) return;
+  for (const span of document.querySelectorAll<HTMLElement>("[data-created-at]")) {
+    const createdAt = Number(span.dataset.createdAt);
+    if (!Number.isFinite(createdAt)) continue;
+    const next = ago(createdAt);
+    if (span.textContent !== next) span.textContent = next;
   }
 }
 
